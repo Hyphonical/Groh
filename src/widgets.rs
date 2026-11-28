@@ -1,9 +1,10 @@
-use crate::config::{self, LoadedConfig, Placement};
+use crate::config::{self, Direction, LoadedConfig, Widget};
 use crate::docker::ContainerInfo;
 use crate::script::{self, Meta, RunContext};
-use crate::view::{Node, Size};
+use crate::view::Node;
 use serde::Serialize;
 use std::collections::HashMap;
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -14,20 +15,37 @@ use tokio::task::{JoinError, JoinHandle, JoinSet};
 pub(crate) struct Slot {
     pub(crate) id: String,
     pub(crate) title: String,
-    pub(crate) size: Size,
     pub(crate) tree: Option<Node>,
     pub(crate) updated_at: Option<u64>,
-    pub(crate) show_summary: bool,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub(crate) struct BoardPayload {
+    pub(crate) name: String,
+    pub(crate) direction: Direction,
+    pub(crate) slots: Vec<Slot>,
 }
 
 #[derive(Clone, Debug, Serialize)]
 pub(crate) struct Payload {
-    pub(crate) columns: Vec<Vec<Slot>>,
+    pub(crate) rows: usize,
+    pub(crate) cols: usize,
+    pub(crate) areas: Vec<String>,
+    pub(crate) boards: Vec<BoardPayload>,
+}
+
+struct BoardRuntime {
+    name: String,
+    direction: Direction,
+    ids: Vec<String>,
 }
 
 pub(crate) struct Runtime {
     cache: HashMap<String, Slot>,
-    columns: Vec<Vec<String>>,
+    rows: usize,
+    cols: usize,
+    areas: Vec<String>,
+    boards: Vec<BoardRuntime>,
     version: u64,
 }
 
@@ -44,7 +62,7 @@ impl Drop for Running {
 }
 
 struct Prepared {
-    placement: Placement,
+    widget: Widget,
     meta: Meta,
     config: serde_json::Value,
     secrets: Vec<String>,
@@ -70,31 +88,32 @@ pub(crate) fn start(
         Arc::new(Mutex::new(HashMap::new()));
     let mut prepared = Vec::new();
     let mut cache = HashMap::new();
+    let mut seen = HashSet::new();
 
-    for placement in config.placements() {
-        let path = placement.source.resolve(widgets_dir);
+    for widget in config.widgets() {
+        if !seen.insert(widget.id.clone()) {
+            continue;
+        }
+        let path = widget.source.resolve(widgets_dir);
         let source = std::fs::read_to_string(&path)
             .map_err(|err| format!("cannot read {}: {err}", path.display()))?;
-        let label = placement.source.to_string();
+        let label = widget.source.to_string();
         let meta = script::extract_meta(&source, &label)?;
-        let values = config.widget_config(&placement.id);
-        let resolved = config::validate_instance(&placement.id, &meta, values)?;
+        let values = config.widget_config(&widget.id);
+        let resolved = config::validate_instance(&widget.id, &meta, values)?;
         let secrets = collect_secrets(&meta, &resolved);
-        let size = placement.size.unwrap_or(meta.size);
 
         cache.insert(
-            placement.id.clone(),
+            widget.id.clone(),
             Slot {
-                id: placement.id.clone(),
+                id: widget.id.clone(),
                 title: meta.title.clone(),
-                size,
                 tree: None,
                 updated_at: None,
-                show_summary: placement.show_summary,
             },
         );
         prepared.push(Arc::new(Prepared {
-            placement: placement.clone(),
+            widget: widget.clone(),
             meta,
             config: resolved,
             secrets,
@@ -102,19 +121,25 @@ pub(crate) fn start(
         }));
     }
 
-    let columns = config
-        .columns
+    let boards = config
+        .boards
         .iter()
-        .map(|column| {
-            column
+        .map(|board| BoardRuntime {
+            name: board.name.clone(),
+            direction: board.direction,
+            ids: board
+                .widgets
                 .iter()
-                .map(|placement| placement.id.clone())
-                .collect()
+                .map(|widget| widget.id.clone())
+                .collect(),
         })
         .collect();
     let runtime = Arc::new(RwLock::new(Runtime {
         cache,
-        columns,
+        rows: config.rows,
+        cols: config.cols,
+        areas: config.areas.clone(),
+        boards,
         version: 0,
     }));
     let (version, _) = watch::channel(0_u64);
@@ -141,17 +166,25 @@ pub(crate) fn start(
 }
 
 pub(crate) fn payload(runtime: &Runtime) -> Payload {
-    let columns = runtime
-        .columns
+    let boards = runtime
+        .boards
         .iter()
-        .map(|column| {
-            column
+        .map(|board| BoardPayload {
+            name: board.name.clone(),
+            direction: board.direction,
+            slots: board
+                .ids
                 .iter()
                 .filter_map(|id| runtime.cache.get(id).cloned())
-                .collect()
+                .collect(),
         })
         .collect();
-    Payload { columns }
+    Payload {
+        rows: runtime.rows,
+        cols: runtime.cols,
+        areas: runtime.areas.clone(),
+        boards,
+    }
 }
 
 struct Supervisor {
@@ -195,7 +228,7 @@ impl Supervisor {
                     let Ok(_permit) = semaphore.acquire_owned().await else {
                         return Done {
                             idx,
-                            id: item.placement.id.clone(),
+                            id: item.widget.id.clone(),
                             result: Err("widget semaphore closed".to_string()),
                             secrets: item.secrets.clone(),
                         };
@@ -225,7 +258,7 @@ impl Supervisor {
                     };
                     Done {
                         idx,
-                        id: item.placement.id.clone(),
+                        id: item.widget.id.clone(),
                         result,
                         secrets: item.secrets.clone(),
                     }
@@ -449,7 +482,7 @@ mod tests {
 
     #[test]
     fn http_get_json_with_headers_resolves_overload() {
-        let source = r##"const META = #{ title: "T", interval: "1m", size: "small", needs: ["net:http"], hosts: ["api.nextdns.io"], config: #{} }; let data = http::get_json("https://example.com/x", #{ "X-Api-Key": "k" }); text("ok")"##;
+        let source = r##"const META = #{ title: "T", interval: "1m", needs: ["net:http"], hosts: ["api.nextdns.io"], config: #{} }; let data = http::get_json("https://example.com/x", #{ "X-Api-Key": "k" }); text("ok")"##;
         let meta = script::extract_meta(source, "test").unwrap_or_else(|err| panic!("{err}"));
         let context = RunContext {
             http_agent: script::host::http::build_agent(),

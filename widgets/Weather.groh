@@ -1,7 +1,6 @@
 const META = #{
     title: "Weather",
     interval: "10m",
-    size: "small",
     needs: ["net:http"],
     hosts: ["api.open-meteo.com"],
     config: #{

@@ -5,8 +5,8 @@ Groh renders dashboard widgets by executing sandboxed Rhai scripts into typed Ru
 ## Data Flow
 
 1. **Docker watcher (`src/docker.rs`)** connects to the local Docker socket, fetches containers with `groh.*` labels, nests `groh.parent` children, computes add/remove deltas via `compute_delta`, and publishes snapshots on a Tokio `watch` channel.
-2. **Configuration (`src/config.rs`)** reads `groh.toml` once into typed `serde` structs (`LoadedConfig`), validates unique widget IDs, checks `[widgets.<id>.config]` tables, and resolves `Source` variants (`Builtin`, `Absolute`, `WorkspaceRelative`, `WidgetRelative`). A missing or invalid `groh.toml` fails startup.
-3. **Widget runtime (`src/widgets.rs`)** parses each script's `const META` header (requiring `title`, `interval`, and `size`, plus optional `needs`, `hosts`, and `config` schema) and runs an async supervisor backed by a Tokio `JoinSet`, `Semaphore` concurrency bound, `spawn_blocking`, and `tokio::time::timeout`.
+2. **Configuration (`src/config.rs`)** reads `groh.toml` once into typed `serde` structs (`LoadedConfig`): a `layout` picture plus `[boards]` naming widgets by file name (`widgets/<Name>.groh`). Every non-`.` area must form one rectangle and have a board, and every board must appear in `layout`; otherwise startup fails. A missing or invalid `groh.toml` fails startup.
+3. **Widget runtime (`src/widgets.rs`)** parses each listed script's `const META` header (requiring `title` and `interval`, plus optional `needs`, `hosts`, and `config` schema) and runs an async supervisor backed by a Tokio `JoinSet`, `Semaphore` concurrency bound, `spawn_blocking`, and `tokio::time::timeout`. A widget listed in several boards runs once and is cloned into each board's payload.
 4. **Rhai sandbox (`src/script/`)** enforces operation, collection, string, and monotonic `Instant` deadline limits, exposing only capabilities listed in `META.needs`:
    - `docker:containers` -> `docker::containers()`
    - `net:http` -> `http::get(url)` / `http::get_json(url)` checked against `META.hosts` on every request and redirect hop

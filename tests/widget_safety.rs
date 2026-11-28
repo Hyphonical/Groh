@@ -30,7 +30,6 @@ fn meta_nested_literal_extracts() {
         r#"const META = #{
             title: "Weather",
             interval: "10m",
-            size: "small",
             needs: ["net:http", "time:now"],
             hosts: ["api.open-meteo.com"],
             config: #{
@@ -59,7 +58,6 @@ fn meta_nested_literal_extracts() {
     };
     assert_eq!(json["title"], "Weather");
     assert_eq!(json["interval"], "10m");
-    assert_eq!(json["size"], "small");
     assert_eq!(json["needs"], serde_json::json!(["net:http", "time:now"]));
     assert_eq!(json["hosts"], serde_json::json!(["api.open-meteo.com"]));
     assert_eq!(json["computed"], 42);

@@ -171,7 +171,6 @@ Every widget starts with a `const META` literal header (it is extracted, not exe
 const META = #{
     title: "Weather",        // required, non-empty
     interval: "10m",         // required: suffix s, m, or h (e.g. "30s", "10m", "1h")
-    size: "small",           // required: small | normal | large (placement can override)
     needs: ["net:http"],     // optional: net:http | docker:containers | time:now
     hosts: ["api.open-meteo.com"],  // optional: allowlist for net:http
     config: #{               // optional: config schema, see below
@@ -191,22 +190,27 @@ Values arrive in the script as the `config` variable (a map): `config.lat`.
 
 ## ◆ Registering a new widget
 
-1. **Create the script** at `widgets/<Name>.groh`, starting with `META` and ending with a `Node` expression. Use the template below.
-2. **Place it** in `groh.toml`:
+1. **Create the script** at `widgets/<Name>.groh`, starting with `META` and ending with a `Node` expression. Use the template below. The file name (without `.groh`) is the widget name.
+2. **Place it** in `groh.toml`. The file name is listed under a board, and the board name is drawn in `layout` (`.` is an empty cell):
    ```toml
-   [[page.columns]]
-   [[page.columns.widgets]]
-   id = "weather"
-   source = "widgets/Weather.groh"
-   size = "small"          # optional: overrides META.size
-   show_summary = true     # optional, default true
+   layout = [
+     "c c . weather",
+     "c c . .",
+   ]
+
+   [boards]
+   c       = ["Containers"]
+   weather = ["Weather"]
    ```
-   `source` resolution: an absolute path is used as-is; a path starting with `widgets/` is
-   relative to the working directory; anything else is relative to `--widgets-dir`
-   (default `./widgets`).
-3. **Optional config values** go in a table named after the placement `id`:
+   A board stacks widgets vertically by default (`column`, scrolls the board) or side-by-side with `direction = "row"` (each widget scrolls):
    ```toml
-   [widgets.weather.config]
+   [boards]
+   s = { direction = "row", widgets = ["Navidrome", "Immich"] }
+   ```
+   The same widget may appear in several boards; it runs once and shows in every board that lists it.
+3. **Optional config values** go in a table named after the file name:
+   ```toml
+   [widgets.Weather.config]
    lat = 52.37
    lon = 4.90
    ```
@@ -223,7 +227,6 @@ To add a new *host capability* (not just a widget): add a variant to the `Need` 
 const META = #{
     title: "My Widget",
     interval: "1m",
-    size: "small",
     needs: [],
     hosts: [],
     config: #{},

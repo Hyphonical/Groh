@@ -1,7 +1,6 @@
 const META = #{
     title: "Bookmarks",
     interval: "1h",
-    size: "normal",
     needs: [],
     hosts: [],
     config: #{

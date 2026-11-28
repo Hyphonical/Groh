@@ -1,7 +1,6 @@
 const META = #{
     title: "NextDNS (24h)",
     interval: "30m",
-    size: "small",
     needs: ["net:http"],
     hosts: ["api.nextdns.io"],
     config: #{

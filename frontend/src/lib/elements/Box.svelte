@@ -12,7 +12,8 @@
     display: flex;
     flex-direction: column;
     gap: 0.65rem;
-    width: fit-content;
+    box-sizing: border-box;
+    width: 100%;
     max-width: 100%;
   }
 </style>

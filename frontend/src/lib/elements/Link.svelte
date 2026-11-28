@@ -21,6 +21,7 @@
     outline: 3px solid var(--background);
     width: fit-content;
     max-width: 100%;
+    overflow-wrap: anywhere;
     color: var(--cyan);
     text-decoration: none;
   }

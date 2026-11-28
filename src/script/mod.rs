@@ -2,7 +2,6 @@ pub(crate) mod host;
 
 use crate::docker::ContainerInfo;
 use crate::script::host::HostContext;
-use crate::view::Size;
 use rhai::{Engine, OptimizationLevel, Scope};
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashMap};
@@ -53,7 +52,6 @@ pub(crate) struct ConfigKey {
 pub(crate) struct Meta {
     pub(crate) title: String,
     pub(crate) interval: Duration,
-    pub(crate) size: Size,
     pub(crate) needs: Vec<Need>,
     pub(crate) hosts: Vec<String>,
     pub(crate) config: BTreeMap<String, ConfigKey>,
@@ -71,7 +69,6 @@ pub(crate) struct RunContext {
 struct RawMeta {
     title: String,
     interval: String,
-    size: Size,
     #[serde(default)]
     needs: Vec<Need>,
     #[serde(default)]
@@ -141,7 +138,6 @@ fn build_meta(raw: RawMeta, label: &str) -> Result<Meta, String> {
     Ok(Meta {
         title: raw.title,
         interval,
-        size: raw.size,
         needs: raw.needs,
         hosts: raw.hosts,
         config,

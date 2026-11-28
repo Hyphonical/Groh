@@ -2,10 +2,16 @@
   import Backdrop from "./lib/Backdrop.svelte";
   import Node from "./lib/Node.svelte";
 
-  let columns = $state([]);
+  let payload = $state({ rows: 0, cols: 0, areas: [], boards: [] });
   let query = $state("");
   let searchInput = $state(null);
   let theme = $state(document.documentElement.dataset.theme === "light" ? "light" : "dark");
+
+  let templateAreas = $derived(
+    Array.isArray(payload?.areas) ? payload.areas.map((area) => `"${area}"`).join(" ") : ""
+  );
+  let templateColumns = $derived(`repeat(${payload?.cols || 1}, 1fr)`);
+  let templateRows = $derived(`repeat(${payload?.rows || 1}, 1fr)`);
 
   function toggleTheme() {
     theme = theme === "light" ? "dark" : "light";
@@ -33,8 +39,10 @@
     const source = new EventSource("/api/events");
     source.onmessage = (event) => {
       try {
-        const payload = JSON.parse(event.data);
-        columns = Array.isArray(payload?.columns) ? payload.columns : [];
+        const next = JSON.parse(event.data);
+        if (next && Array.isArray(next.areas) && Array.isArray(next.boards)) {
+          payload = next;
+        }
       } catch {
         // Drop a malformed SSE frame; the next snapshot replaces it.
       }
@@ -73,15 +81,27 @@
     </div>
   </div>
   <div class="divider frame" role="separator"></div>
-  <div class="layout">
-    {#each columns as column, columnIndex (columnIndex)}
-      <div class="page-column">
-        {#each column as slot (slot.id)}
+  <div
+    class="dashboard"
+    style:grid-template-areas={templateAreas}
+    style:grid-template-columns={templateColumns}
+    style:grid-template-rows={templateRows}
+  >
+    {#each payload.boards as board (board.name)}
+      <section
+        class="board"
+        data-direction={board.direction === "row" ? "row" : "column"}
+        style:grid-area={board.name}
+        aria-label={board.name}
+      >
+        {#each board.slots as slot (slot.id)}
           {#if slot.tree}
-            <Node node={slot.tree} {query} />
+            <div class="widget">
+              <Node node={slot.tree} {query} />
+            </div>
           {/if}
         {/each}
-      </div>
+      </section>
     {/each}
   </div>
 </main>
@@ -95,9 +115,12 @@
   main {
     position: relative;
     z-index: 1;
-    max-width: 1120px;
-    margin: 0 auto;
-    padding: 1.5rem 1.5rem 3rem;
+    height: 100dvh;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    padding: 1.5rem 1.5rem 1.5rem;
   }
   .toolbar {
     display: flex;
@@ -105,6 +128,7 @@
     justify-content: space-between;
     gap: 1rem;
     padding-bottom: 0.75rem;
+    flex: none;
   }
   .search {
     background: var(--background);
@@ -123,6 +147,7 @@
   .divider {
     height: 0;
     margin-bottom: 1.75rem;
+    flex: none;
   }
   .toolbar-right {
     display: flex;
@@ -156,16 +181,38 @@
     border-color: var(--light-cyan);
     color: var(--foreground);
   }
-  .layout {
-    display: flex;
-    gap: 0.85rem;
-    align-items: flex-start;
-  }
-  .page-column {
-    display: flex;
-    flex-direction: column;
-    gap: 0.85rem;
+  .dashboard {
     flex: 1;
+    min-height: 0;
+    display: grid;
+    gap: 0.85rem;
+  }
+  .board {
+    display: flex;
     min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    gap: 0.85rem;
+    box-sizing: border-box;
+    padding: 4px;
+  }
+  .board[data-direction="column"] {
+    flex-direction: column;
+    overflow-y: auto;
+  }
+  .board[data-direction="row"] {
+    flex-direction: row;
+  }
+  .widget {
+    min-width: 0;
+    min-height: 0;
+    width: 100%;
+  }
+  .board[data-direction="column"] .widget {
+    flex: none;
+  }
+  .board[data-direction="row"] .widget {
+    flex: 1 1 0;
+    overflow-y: auto;
   }
 </style>
