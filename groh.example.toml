@@ -1,0 +1,31 @@
+layout = [
+  "c c nasa weather",
+  "c c bookmarks bookmarks",
+  "nav nav . .",
+]
+
+[boards]
+c         = ["Containers"]
+weather   = ["Weather"]
+bookmarks = ["Bookmarks"]
+nasa      = ["NasaApod"]
+nav       = ["Navidrome"]
+
+[widgets.Bookmarks.config]
+links = [
+  "Google | https://www.google.com",
+  "GitHub | https://github.com",
+]
+
+[widgets.Weather.config]
+lat = 52.52
+lon = 13.41
+location = "Berlin (example)"
+
+[widgets.NasaApod.config]
+api_key = "REPLACE_ME"
+
+[widgets.Navidrome.config]
+url = "https://navidrome.example.com"
+username = "REPLACE_ME"
+password = "REPLACE_ME"

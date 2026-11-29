@@ -24,6 +24,7 @@ run: build
     .\target\release\groh.exe
 
 check:
+    cargo fmt --check
     cargo clippy --workspace --all-targets -- -D warnings
     cargo test --workspace --all-targets
 
