@@ -74,10 +74,17 @@ let s = user.s;                 // clones
   key.trim();        // correct: key is now trimmed
   key = key.trim();  // wrong: key becomes ()
   ```
-- ◆ Missing data from host calls arrives as `()`, not `null`:
+- ◆ Missing data from host calls arrives as `()`, not `null`. Never compare with `== ()` or `!= () && != ""`. Coalesce once with `??`, then test the result:
   ```rhai
-  if c.mem_usage == () { "—" } else { ... }
+  let s = c.description ?? "";
+  if !s.is_empty() { ... }
+  let cpu = c.cpu_percent ?? -1.0;
+  if cpu < 0.0 { ... }
+  let data = #{};
+  try { data = http::get_json(url); } catch (err) {}
+  let entries = data?.data ?? [];
   ```
+  Numbers use a negative sentinel (`-1`, `-999.0`) for missing; strings use `""`; failed fetches use `#{}`.
 
 ## Control flow
 
@@ -131,7 +138,7 @@ A widget script runs in a restricted engine. Only these functions exist:
 
 ```rhai
 text(value)                       // value: string/int/float/bool/() — () becomes ""
-text(value, #{size: "small", color: "cyan", bold: true})
+text(value, #{size: "small", color: "cyan", bold: true, truncate: true})
 box([child, ...])                 // framed container
 row([child, ...])                 // gap defaults to 8; row(children, #{gap: 4})
 column([child, ...])              // same options as row
@@ -158,7 +165,7 @@ operations (1,000,000), string/array/map sizes, and wall-clock time per run
 
 | `needs` entry | Available calls |
 |---|---|
-| `net:http` | `http::get(url)` → string; `http::get_json(url)` → parsed JSON value. Both also accept an optional second argument, `http::get(url, headers)` / `http::get_json(url, headers)`, where `headers` is a map of strings such as `#{ "X-Api-Key": "..." }`; headered requests skip the 60s cache. ◆ Every request and redirect hop is checked against `META.hosts` (exact hostname match). |
+| `net:http` | `http::get(url)` → string; `http::get_json(url)` → parsed JSON value. Both also accept an optional second argument, `http::get(url, headers)` / `http::get_json(url, headers)`, where `headers` is a map of strings such as `#{ "X-Api-Key": "..." }`; headered requests skip the 60s cache. ◆ Every request and redirect hop is checked against `META.hosts` (exact hostname match). `http::asset(url)` → local path string, and `http::asset(url, "hint")` → local path string with a readable hint segment; registers a URL server-side for later fetching through Groh, so the browser never sees the upstream URL or any credentials in it. Use the returned path as an `image()`/`icon()` src. The upstream host must be in `META.hosts`, and the fetched response must be `image/*` (2 MB max). The path is deterministic per URL (`/api/<widget_id>/<hint>-<hash>`), cached by the browser as `private, max-age=86400, immutable`, and only suitable for content-addressed assets whose URL changes when the content does. `Link` hrefs are navigation and are never proxied; an `image()`/`icon()` src left as a raw external URL is fetched directly by the browser and is a bug if that URL carries credentials. |
 | `docker:containers` | `docker::containers()` → array of container maps (`id`, `name`, `state`, `detail`, `image`, `description`, `url`, `icon`, `category`, `started_epoch`, `cpu_percent`, `mem_usage`, `mem_limit`, `children`). |
 | `time:now` | `time::now()` → Unix epoch seconds (`i64`). |
 

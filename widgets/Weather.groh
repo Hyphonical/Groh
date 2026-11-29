@@ -4,8 +4,9 @@ const META = #{
     needs: ["net:http"],
     hosts: ["api.open-meteo.com"],
     config: #{
-        lat: #{ type: "number", fallback: 51.2194, help: "Latitude" },
-        lon: #{ type: "number", fallback: 4.4025, help: "Longitude" },
+        lat: #{ type: "number", fallback: 52.52, help: "Latitude (example: Berlin)" },
+        lon: #{ type: "number", fallback: 13.41, help: "Longitude (example: Berlin)" },
+        location: #{ type: "string", fallback: "Berlin (example)", help: "Location label" },
     },
 };
 
@@ -44,10 +45,11 @@ fn weather_precip(code) {
 }
 
 fn one_decimal(value) {
-    if value == () {
+    let v = value ?? -999.0;
+    if v == -999.0 {
         return "—";
     }
-    let rounded = (value.to_float() * 10.0).round() / 10.0;
+    let rounded = (v.to_float() * 10.0).round() / 10.0;
     if (rounded % 1.0).abs() < 0.001 {
         `${rounded.to_int()}.0`
     } else {
@@ -57,29 +59,27 @@ fn one_decimal(value) {
 
 let url = "https://api.open-meteo.com/v1/forecast?latitude=" + config.lat + "&longitude=" + config.lon + "&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m&timezone=auto";
 
-let data = ();
+let data = #{};
 try {
     data = http::get_json(url);
 } catch (err) {
 }
-
-if data == () || data.current == () {
+let current = data?.current ?? #{};
+let temp_check = current.temperature_2m ?? -999.0;
+if temp_check == -999.0 {
     return text("Weather unavailable", #{ color: "cyan", size: "small" });
 }
 
-let current = data.current;
 let temp = one_decimal(current.temperature_2m);
 let feels = one_decimal(current.apparent_temperature);
-let humidity = if current.relative_humidity_2m == () {
-    "—"
-} else {
-    `${current.relative_humidity_2m}`
-};
+let hum = current.relative_humidity_2m ?? -1;
+let humidity = if hum < 0 { "—" } else { `${hum}` };
 let wind = one_decimal(current.wind_speed_10m);
 let condition = weather_text(current.weather_code);
 
 box([
     column([
+        text(config.location, #{ color: "cyan", size: "small", truncate: true }),
         text(`${temp}°C`, #{ size: "large", bold: true }),
         text(condition, #{ color: "cyan", size: "small" }),
         separator(),

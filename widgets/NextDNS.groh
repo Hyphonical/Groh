@@ -10,11 +10,8 @@ const META = #{
 };
 
 fn queries_of(entry) {
-    if entry.queries == () {
-        0.0
-    } else {
-        entry.queries.to_float()
-    }
+    let q = entry.queries ?? 0;
+    q.to_float()
 }
 
 fn one_decimal(value) {
@@ -28,19 +25,19 @@ fn one_decimal(value) {
 
 let url = "https://api.nextdns.io/profiles/" + config.profile_id + "/analytics/status?from=-24h";
 
-let data = ();
+let data = #{};
 try {
     data = http::get_json(url, #{ "X-Api-Key": config.api_key });
 } catch (err) {
 }
-
-if data == () || data.data == () {
+let entries = data?.data ?? [];
+if entries.len() == 0 {
     return text("NextDNS unavailable", #{ color: "red", size: "small" });
 }
 
 let total = 0.0;
 let blocked = 0.0;
-for entry in data.data {
+for entry in entries {
     let queries = queries_of(entry);
     total += queries;
     if entry.status == "blocked" {
@@ -52,9 +49,8 @@ let rate = if total > 0.0 { blocked * 100.0 / total } else { 0.0 };
 let total_int = total.to_int();
 let blocked_int = blocked.to_int();
 let rate_text = one_decimal(rate) + "%";
-let analytics_url = "https://my.nextdns.io/" + config.profile_id + "/analytics";
-
 box([
+    text("NextDNS (24h)", #{ color: "cyan", size: "small" }),
     row([
         column([
             text(`${total_int}`, #{ size: "large", bold: true, color: "cyan" }),
@@ -69,6 +65,4 @@ box([
             text("RATE", #{ size: "small", color: "cyan" }),
         ]),
     ], #{ gap: 16 }),
-    separator(),
-    link("Analytics", analytics_url),
 ])

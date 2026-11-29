@@ -1,0 +1,53 @@
+const META = #{
+    title: "NASA (APOD)",
+    interval: "12h",
+    needs: ["net:http"],
+    hosts: ["api.nasa.gov"],
+    config: #{
+        api_key: #{ type: "string", required: true, secret: true, help: "NASA API key (api.nasa.gov)" },
+    },
+};
+
+let url = "https://api.nasa.gov/planetary/apod?api_key=" + config.api_key;
+
+let data = http::get_json(url);
+
+let title = data?.title ?? "";
+let date = data?.date ?? "";
+let media = data?.media_type ?? "";
+let raw_url = data?.url ?? "";
+let image_url = if raw_url.is_empty() {
+    ""
+} else if raw_url.contains("/jcr:content/") {
+    raw_url
+} else {
+    raw_url + "/jcr:content/renditions/cq5dam.web.1280.1280.jpeg"
+};
+let explanation = data?.explanation ?? "";
+
+let items = [];
+items.push(text("NASA (APOD)", #{ color: "cyan", size: "small" }));
+
+if title.is_empty() {
+    return text("NASA unavailable", #{ color: "red", size: "small" });
+}
+
+items.push(text(title, #{ bold: true }));
+if !date.is_empty() {
+    items.push(text(date, #{ color: "cyan", size: "small" }));
+}
+
+if media == "video" {
+    items.push(text("Today's media is a video", #{ color: "cyan", size: "small" }));
+    if !image_url.is_empty() {
+        items.push(link("View media", image_url));
+    }
+} else if !image_url.is_empty() {
+    items.push(image(image_url, title));
+}
+
+if !explanation.is_empty() {
+    items.push(text(explanation, #{ color: "cyan", size: "small", truncate: true }));
+}
+
+box([column(items, #{ gap: 4 })])

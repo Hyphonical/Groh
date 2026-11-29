@@ -1,0 +1,122 @@
+const META = #{
+    title: "Navidrome",
+    interval: "30s",
+    needs: ["net:http"],
+    hosts: ["navidrome.hypho.dev"],
+    config: #{
+        url: #{ type: "string", required: true, help: "e.g. https://navidrome.example.com" },
+        username: #{ type: "string", required: true, help: "Navidrome user" },
+        password: #{ type: "string", required: true, secret: true, help: "Navidrome password" },
+    },
+};
+
+fn fetch(path, base, auth) {
+    let sep = if path.contains("?") { "&" } else { "?" };
+    let full = base + path + sep + auth;
+    let raw = http::get_json(full);
+    raw["subsonic-response"] ?? #{}
+}
+
+fn status_of(resp) {
+    resp?.status ?? ""
+}
+
+fn album_track_count(resp) {
+    let total = 0;
+    let albums = resp?.albumList2?.album ?? [];
+    for album in albums {
+        let songs = album?.songCount ?? 0;
+        total += songs;
+    }
+    total
+}
+
+fn album_count(resp) {
+    let total = 0;
+    let index = resp?.artists?.index ?? [];
+    for bucket in index {
+        let list = bucket?.artist ?? [];
+        for artist in list {
+            let albums = artist?.albumCount ?? 0;
+            total += albums;
+        }
+    }
+    total
+}
+
+fn artist_count(resp) {
+    let total = 0;
+    let index = resp?.artists?.index ?? [];
+    for bucket in index {
+        let list = bucket?.artist ?? [];
+        total += list.len();
+    }
+    total
+}
+
+fn playing_block(entries, base, auth) {
+    let track = entries[0];
+    let title = track?.title ?? "";
+    let artist = track?.artist ?? "";
+    let cover = `${track?.coverArt ?? ""}`;
+    let title_text = text(title, #{ bold: true, truncate: true });
+    let artist_text = text(artist, #{ color: "cyan", size: "small", truncate: true });
+    if cover.is_empty() {
+        return column([title_text, artist_text], #{ gap: 2 });
+    }
+    let cover_url = base + "getCoverArt?" + auth + "&id=" + cover + "&size=64";
+    let cover_src = http::asset(cover_url, "cover");
+    return row([icon(cover_src, title), column([title_text, artist_text], #{ gap: 2 })], #{ gap: 8 });
+}
+
+let base = config.url + "/rest/";
+let auth = "u=" + config.username + "&p=" + config.password + "&c=groh&v=1.16&f=json";
+
+let artists_resp = fetch("getArtists", base, auth);
+let playing_resp = fetch("getNowPlaying", base, auth);
+
+if status_of(artists_resp) != "ok" || status_of(playing_resp) != "ok" {
+    return text("Navidrome unavailable", #{ color: "red", size: "small" });
+}
+
+let tracks = 0;
+let offset = 0;
+while true {
+    let albums_resp = fetch("getAlbumList2?type=alphabeticalByName&size=100&offset=" + offset, base, auth);
+    if status_of(albums_resp) != "ok" {
+        return text("Navidrome unavailable", #{ color: "red", size: "small" });
+    }
+    let page = albums_resp?.albumList2?.album ?? [];
+    tracks += album_track_count(albums_resp);
+    if page.len() < 100 {
+        break;
+    }
+    offset += 100;
+}
+
+let albums = album_count(artists_resp);
+let artists = artist_count(artists_resp);
+let entries = playing_resp?.nowPlaying?.entry ?? [];
+
+let rows = [];
+rows.push(text("Navidrome", #{ color: "cyan", size: "small" }));
+rows.push(row([
+    column([
+        text(`${tracks}`, #{ size: "large", bold: true, color: "cyan" }),
+        text("TRACKS", #{ size: "small", color: "cyan" }),
+    ]),
+    column([
+        text(`${albums}`, #{ size: "large", bold: true, color: "cyan" }),
+        text("ALBUMS", #{ size: "small", color: "cyan" }),
+    ]),
+    column([
+        text(`${artists}`, #{ size: "large", bold: true, color: "cyan" }),
+        text("ARTISTS", #{ size: "small", color: "cyan" }),
+    ]),
+], #{ gap: 12 }));
+if entries.len() > 0 {
+    rows.push(separator());
+    rows.push(text("NOW PLAYING", #{ color: "cyan", size: "small" }));
+    rows.push(playing_block(entries, base, auth));
+}
+box([column(rows, #{ gap: 4 })])

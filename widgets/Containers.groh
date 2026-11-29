@@ -42,11 +42,10 @@ fn tone_deep(c) {
 }
 
 fn level_color(value) {
-    if value == () {
-        "light-green"
-    } else if value > 80.0 {
+    let v = value ?? 0.0;
+    if v > 80.0 {
         "light-red"
-    } else if value > 60.0 {
+    } else if v > 60.0 {
         "light-yellow"
     } else {
         "light-green"
@@ -54,12 +53,11 @@ fn level_color(value) {
 }
 
 fn percent(value) {
-    if value == () {
-        0.0
-    } else if value > 100.0 {
+    let v = value ?? 0.0;
+    if v > 100.0 {
         100.0
     } else {
-        value
+        v
     }
 }
 
@@ -73,10 +71,11 @@ fn one_decimal(value) {
 }
 
 fn bytes(value) {
-    if value == () {
+    let v = value ?? -1;
+    if v < 0 {
         "—"
     } else {
-        let mb = value.to_float() / 1048576.0;
+        let mb = v.to_float() / 1048576.0;
         if mb < 1024.0 {
             if mb < 10.0 {
                 one_decimal(mb) + " MB"
@@ -90,10 +89,11 @@ fn bytes(value) {
 }
 
 fn uptime_text(epoch) {
-    if epoch == () || epoch == 0 {
+    let e = epoch ?? 0;
+    if e == 0 {
         return "—";
     }
-    let seconds = time::now() - epoch;
+    let seconds = time::now() - e;
     if seconds < 60 {
         return `${seconds}s`;
     }
@@ -136,24 +136,25 @@ fn child_rows(c) {
 }
 
 fn window_body(c) {
-    let cpu = c.cpu_percent;
-    let mem_percent = if c.mem_usage == () || c.mem_limit == () {
-        ()
-    } else {
-        c.mem_usage.to_float() / c.mem_limit.to_float() * 100.0
-    };
-    let cpu_text = if cpu == () { "—" } else { one_decimal(cpu) + "%" };
+    let cpu = c.cpu_percent ?? -1.0;
+    let usage = c.mem_usage ?? 0;
+    let limit = c.mem_limit ?? 0;
+    let mem_percent = if limit == 0 { 0.0 } else { usage.to_float() / limit.to_float() * 100.0 };
+    let cpu_text = if cpu < 0.0 { "—" } else { one_decimal(cpu) + "%" };
     let mem_text = `${bytes(c.mem_usage)} / ${bytes(c.mem_limit)}`;
     let body = [];
     body.push(text(c.state, #{ color: "cyan", size: "small" }));
-    if c.description != () && c.description != "" {
-        body.push(text(c.description, #{ bold: true }));
+    let desc = c.description ?? "";
+    if !desc.is_empty() {
+        body.push(text(desc, #{ bold: true }));
     }
-    if c.image != () && c.image != "" {
-        body.push(text(c.image, #{ color: "cyan", size: "small" }));
+    let img = c.image ?? "";
+    if !img.is_empty() {
+        body.push(text(img, #{ color: "cyan", size: "small" }));
     }
-    if c.started_at != () && c.started_at != 0 {
-        let uptime = uptime_text(c.started_at);
+    let started = c.started_at ?? 0;
+    if started != 0 {
+        let uptime = uptime_text(started);
         body.push(text(`UPTIME ${uptime}`, #{ color: "cyan", size: "small" }));
     }
     body.push(separator());
@@ -174,14 +175,21 @@ fn window_body(c) {
 
 fn card_for(c) {
     let header = [];
-    if c.icon != () {
-        header.push(icon(c.icon));
+    let ic = c.icon ?? "";
+    if !ic.is_empty() {
+        header.push(icon(ic));
     }
     header.push(status_dot(tone_deep(c)));
     let title_column = [];
-    title_column.push(text(c.name, #{ bold: true }));
-    if c.description != () && c.description != "" {
-        title_column.push(text(c.description, #{ color: "cyan", size: "small" }));
+    let url = c.url ?? "";
+    if url.is_empty() {
+        title_column.push(text(c.name, #{ bold: true }));
+    } else {
+        title_column.push(link(c.name, url));
+    }
+    let card_desc = c.description ?? "";
+    if !card_desc.is_empty() {
+        title_column.push(text(card_desc, #{ color: "cyan", size: "small", truncate: true }));
     }
     header.push(column(title_column));
     let details = window(c.name, window_body(c));
