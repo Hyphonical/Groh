@@ -1,15 +1,23 @@
 pub(crate) mod host;
 
+use std::collections::BTreeMap;
+use std::collections::HashMap;
+use std::fmt;
+use std::sync::Arc;
+use std::sync::Mutex;
+use std::time::Duration;
+use std::time::Instant;
+
+use rhai::Engine;
+use rhai::OptimizationLevel;
+use rhai::Scope;
+use serde::Deserialize;
+
 use crate::docker::ContainerInfo;
 use crate::script::host::HostContext;
-use rhai::{Engine, OptimizationLevel, Scope};
-use serde::Deserialize;
-use std::collections::{BTreeMap, HashMap};
-use std::fmt;
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+// ── Types ────────────────────────────────────────────────────────────────────
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum ConfigKind {
     String,
@@ -18,6 +26,7 @@ pub(crate) enum ConfigKind {
     List,
 }
 
+// ── Impls ────────────────────────────────────────────────────────────────────
 impl fmt::Display for ConfigKind {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let label = match self {
@@ -30,7 +39,7 @@ impl fmt::Display for ConfigKind {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
 pub(crate) enum Need {
     #[serde(rename = "net:http")]
     NetHttp,
@@ -40,59 +49,67 @@ pub(crate) enum Need {
     TimeNow,
 }
 
-#[derive(Clone, Debug)]
+#[rustfmt::skip]
+#[derive(Debug, Clone)]
 pub(crate) struct ConfigKey {
-    pub(crate) kind: ConfigKind,
+    pub(crate) kind:     ConfigKind,
     pub(crate) required: bool,
-    pub(crate) secret: bool,
+    pub(crate) secret:   bool,
     pub(crate) fallback: Option<serde_json::Value>,
 }
 
-#[derive(Clone, Debug)]
+#[rustfmt::skip]
+#[derive(Debug, Clone)]
 pub(crate) struct Meta {
-    pub(crate) title: String,
+    pub(crate) title:    String,
     pub(crate) interval: Duration,
-    pub(crate) needs: Vec<Need>,
-    pub(crate) hosts: Vec<String>,
-    pub(crate) config: BTreeMap<String, ConfigKey>,
+    pub(crate) needs:    Vec<Need>,
+    pub(crate) hosts:    Vec<String>,
+    pub(crate) config:   BTreeMap<String, ConfigKey>,
 }
 
-#[derive(Clone, Debug)]
+#[rustfmt::skip]
+#[derive(Debug, Clone)]
 pub(crate) struct RunContext {
+    pub(crate) widget_id:  String,
+    pub(crate) assets:     Arc<host::asset::AssetStore>,
     pub(crate) http_agent: ureq::Agent,
     pub(crate) http_cache: Arc<Mutex<HashMap<String, (Instant, String)>>>,
     pub(crate) containers: Vec<ContainerInfo>,
 }
 
+#[rustfmt::skip]
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawMeta {
-    title: String,
+    title:    String,
     interval: String,
     #[serde(default)]
-    needs: Vec<Need>,
+    needs:    Vec<Need>,
     #[serde(default)]
-    hosts: Vec<String>,
+    hosts:    Vec<String>,
     #[serde(default)]
-    config: BTreeMap<String, RawConfigKey>,
+    config:   BTreeMap<String, RawConfigKey>,
 }
 
+#[rustfmt::skip]
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawConfigKey {
     #[serde(rename = "type")]
-    kind: ConfigKind,
+    kind:     ConfigKind,
     #[serde(default)]
     required: bool,
     #[serde(default)]
-    secret: bool,
+    secret:   bool,
     #[serde(default)]
     fallback: Option<serde_json::Value>,
     #[serde(default)]
     #[allow(dead_code)]
-    help: Option<String>,
+    help:     Option<String>,
 }
 
+// ── Functions ────────────────────────────────────────────────────────────────
 pub(crate) fn extract_meta(source: &str, label: &str) -> Result<Meta, String> {
     let mut bare = Engine::new();
     bare.set_optimization_level(OptimizationLevel::Simple);
@@ -109,6 +126,7 @@ pub(crate) fn extract_meta(source: &str, label: &str) -> Result<Meta, String> {
     build_meta(raw, label)
 }
 
+// ── Helpers ──────────────────────────────────────────────────────────────────
 fn build_meta(raw: RawMeta, label: &str) -> Result<Meta, String> {
     if raw.title.trim().is_empty() {
         return Err(format!("{label}: META title cannot be empty"));
@@ -229,6 +247,8 @@ fn build_engine(meta: &Meta, context: &RunContext, deadline: Instant) -> Engine 
     });
     let host_context = HostContext {
         hosts: meta.hosts.clone(),
+        widget_id: context.widget_id.clone(),
+        assets: Arc::clone(&context.assets),
         deadline,
         http_agent: context.http_agent.clone(),
         http_cache: Arc::clone(&context.http_cache),

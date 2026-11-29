@@ -1,17 +1,26 @@
-use crate::palette::{CYAN, FOREGROUND};
-use crate::term::{Term, WIDTH, pad, wrap};
-use std::io::{self, Write};
-use std::net::{IpAddr, Ipv4Addr};
+use std::io;
+use std::io::Write;
+use std::net::IpAddr;
+use std::net::Ipv4Addr;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use crate::palette::CYAN;
+use crate::palette::FOREGROUND;
+use crate::term::Term;
+use crate::term::WIDTH;
+use crate::term::pad;
+use crate::term::wrap;
+
+// ── Types ────────────────────────────────────────────────────────────────────
+#[rustfmt::skip]
 pub(crate) struct Config {
-    pub(crate) bind: IpAddr,
-    pub(crate) port: u16,
-    pub(crate) no_color: bool,
-    pub(crate) config: PathBuf,
-    pub(crate) widgets_dir: PathBuf,
-    pub(crate) pool_size: usize,
+    pub(crate) bind:           IpAddr,
+    pub(crate) port:           u16,
+    pub(crate) no_color:       bool,
+    pub(crate) config:         PathBuf,
+    pub(crate) widgets_dir:    PathBuf,
+    pub(crate) pool_size:      usize,
     pub(crate) script_timeout: Duration,
 }
 
@@ -20,6 +29,7 @@ pub(crate) enum Action {
     Exit(i32),
 }
 
+// ── Constants ────────────────────────────────────────────────────────────────
 const DEFAULT_BIND: &str = "0.0.0.0";
 const DEFAULT_PORT: u16 = 3000;
 const DEFAULT_CONFIG: &str = "./groh.toml";
@@ -27,11 +37,12 @@ const DEFAULT_WIDGETS_DIR: &str = "./widgets";
 const DEFAULT_POOL_SIZE: usize = 4;
 const DEFAULT_SCRIPT_TIMEOUT_SECS: u64 = 5;
 
+#[rustfmt::skip]
 struct FlagRow {
-    flag: &'static str,
-    alias: &'static str,
-    desc: &'static str,
-    kind: &'static str,
+    flag:    &'static str,
+    alias:   &'static str,
+    desc:    &'static str,
+    kind:    &'static str,
     default: String,
 }
 
@@ -103,9 +114,10 @@ fn flags() -> Vec<FlagRow> {
     ]
 }
 
+#[rustfmt::skip]
 const EXAMPLES: &[(&str, &str)] = &[
-    ("Groh", "the dashboard, on :3000"),
-    ("Groh --port 8080", "the dashboard, on :8080"),
+    ("Groh",                  "the dashboard, on :3000"),
+    ("Groh --port 8080",      "the dashboard, on :8080"),
     ("Groh --bind 127.0.0.1", "only this machine"),
 ];
 
@@ -114,6 +126,7 @@ struct ParseError {
     detail: String,
 }
 
+// ── Functions ────────────────────────────────────────────────────────────────
 pub(crate) fn parse() -> Action {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let no_color = args.iter().any(|arg| arg == "--no-color");
@@ -123,6 +136,7 @@ pub(crate) fn parse() -> Action {
     }
 }
 
+// ── Helpers ──────────────────────────────────────────────────────────────────
 fn parse_args(raw: &[String]) -> Result<Action, ParseError> {
     let mut bind = IpAddr::V4(Ipv4Addr::UNSPECIFIED);
     let mut port: u16 = DEFAULT_PORT;

@@ -1,8 +1,8 @@
 <script>
-  let { value = "", size = "normal", color = "foreground", bold = false } = $props();
+  let { value = "", size = "normal", color = "foreground", bold = false, truncate = false } = $props();
 </script>
 
-<span class="text" data-size={size} data-color={color} class:bold>{value}</span>
+<span class="text" class:truncate data-size={size} data-color={color} class:bold>{value}</span>
 <style>
   .text {
     font-size: 0.85rem;
@@ -20,5 +20,13 @@
   }
   .bold {
     font-weight: 600;
+  }
+  .truncate {
+    display: block;
+    width: 100%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    overflow-wrap: normal;
   }
 </style>

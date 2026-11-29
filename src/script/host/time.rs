@@ -1,5 +1,8 @@
-use rhai::{Module, Shared};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::SystemTime;
+use std::time::UNIX_EPOCH;
+
+use rhai::Module;
+use rhai::Shared;
 
 pub(crate) fn module() -> Shared<Module> {
     let mut module = Module::new();

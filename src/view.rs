@@ -1,10 +1,17 @@
-use rhai::{Dynamic, Engine};
-use serde::{Deserialize, Serialize};
+use rhai::Dynamic;
+use rhai::Engine;
 
+use serde::Deserialize;
+use serde::Serialize;
+
+// ── Constants ────────────────────────────────────────────────────────────────
 pub(crate) const MAX_NODES: usize = 2000;
 pub(crate) const MAX_DEPTH: usize = 64;
+const DEFAULT_GAP: u8 = 8;
+const DEFAULT_COLUMNS: u8 = 3;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+// ── Types ────────────────────────────────────────────────────────────────────
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub(crate) enum Color {
     #[default]
@@ -26,7 +33,8 @@ pub(crate) enum Color {
     LightCyan,
     LightWhite,
 }
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Size {
     Small,
@@ -35,7 +43,7 @@ pub(crate) enum Size {
     Large,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Tone {
     Running,
@@ -45,7 +53,7 @@ pub(crate) enum Tone {
     Other,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum SeparatorKind {
     #[default]
@@ -54,7 +62,7 @@ pub(crate) enum SeparatorKind {
     Solid,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Orientation {
     #[default]
@@ -62,17 +70,20 @@ pub(crate) enum Orientation {
     Vertical,
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[rustfmt::skip]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub(crate) struct TextOptions {
     #[serde(default)]
-    pub(crate) size: Size,
+    pub(crate) size:     Size,
     #[serde(default)]
-    pub(crate) color: Color,
+    pub(crate) color:    Color,
     #[serde(default)]
-    pub(crate) bold: bool,
+    pub(crate) bold:     bool,
+    #[serde(default)]
+    pub(crate) truncate: bool,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct ContainerOptions {
     #[serde(default = "default_gap")]
     pub(crate) gap: u8,
@@ -80,11 +91,11 @@ pub(crate) struct ContainerOptions {
 
 impl Default for ContainerOptions {
     fn default() -> Self {
-        Self { gap: default_gap() }
+        Self { gap: DEFAULT_GAP }
     }
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct GridOptions {
     #[serde(default = "default_columns")]
     pub(crate) columns: u8,
@@ -95,19 +106,19 @@ pub(crate) struct GridOptions {
 impl Default for GridOptions {
     fn default() -> Self {
         Self {
-            columns: default_columns(),
-            gap: default_gap(),
+            columns: DEFAULT_COLUMNS,
+            gap: DEFAULT_GAP,
         }
     }
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub(crate) struct BarOptions {
     #[serde(default)]
     pub(crate) color: Color,
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub(crate) struct SeparatorOptions {
     #[serde(default)]
     pub(crate) kind: SeparatorKind,
@@ -115,22 +126,25 @@ pub(crate) struct SeparatorOptions {
     pub(crate) orientation: Orientation,
 }
 
+// serde needs a fn path for defaults; the consts above are the source of truth.
 fn default_gap() -> u8 {
-    8
+    DEFAULT_GAP
 }
 
 fn default_columns() -> u8 {
-    3
+    DEFAULT_COLUMNS
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "PascalCase")]
 pub(crate) enum Node {
+    #[rustfmt::skip]
     Text {
-        value: String,
-        size: Size,
-        color: Color,
-        bold: bool,
+        value:    String,
+        size:     Size,
+        color:    Color,
+        bold:     bool,
+        truncate: bool,
     },
     Box {
         children: Vec<Node>,
@@ -196,6 +210,7 @@ impl Node {
     }
 }
 
+// ── Functions ────────────────────────────────────────────────────────────────
 pub(crate) fn validate(node: &Node) -> Result<(), String> {
     let mut stack = vec![(node, 1usize)];
     let mut count = 0usize;
@@ -221,6 +236,7 @@ pub(crate) fn native_error(message: String) -> Box<rhai::EvalAltResult> {
     ))
 }
 
+// ── Helpers ──────────────────────────────────────────────────────────────────
 fn nodes_of(array: rhai::Array) -> Result<Vec<Node>, Box<rhai::EvalAltResult>> {
     array
         .into_iter()
@@ -293,7 +309,62 @@ fn text_node(value: &Dynamic, options: &Dynamic) -> Result<Node, Box<rhai::EvalA
         size: options.size,
         color: options.color,
         bold: options.bold,
+        truncate: options.truncate,
     })
+}
+
+fn grid_node(children: rhai::Array, options: &Dynamic) -> Result<Node, Box<rhai::EvalAltResult>> {
+    let options: GridOptions = options_of(options)?;
+    Ok(Node::Grid {
+        columns: options.columns.max(1),
+        gap: options.gap,
+        children: nodes_of(children)?,
+    })
+}
+
+fn separator_node(options: &Dynamic) -> Result<Node, Box<rhai::EvalAltResult>> {
+    let options: SeparatorOptions = options_of(options)?;
+    Ok(Node::Separator {
+        kind: options.kind,
+        orientation: options.orientation,
+    })
+}
+
+fn bar_node(percent: &Dynamic, color: Color) -> Result<Node, Box<rhai::EvalAltResult>> {
+    Ok(Node::Bar {
+        percent: percent_of(percent)?,
+        color,
+    })
+}
+
+fn image_node(src: &Dynamic, alt: &Dynamic) -> Result<Node, Box<rhai::EvalAltResult>> {
+    Ok(Node::Image {
+        src: text_of(src)?,
+        alt: text_of(alt)?,
+    })
+}
+
+fn icon_node(src: &Dynamic, alt: &Dynamic) -> Result<Node, Box<rhai::EvalAltResult>> {
+    Ok(Node::Icon {
+        src: text_of(src)?,
+        alt: text_of(alt)?,
+    })
+}
+
+fn register_container(engine: &mut Engine, name: &str, build: fn(Vec<Node>, u8) -> Node) {
+    engine.register_fn(
+        name,
+        move |children: rhai::Array| -> Result<Node, Box<rhai::EvalAltResult>> {
+            Ok(build(nodes_of(children)?, DEFAULT_GAP))
+        },
+    );
+    engine.register_fn(
+        name,
+        move |children: rhai::Array, options: Dynamic| -> Result<Node, Box<rhai::EvalAltResult>> {
+            let options: ContainerOptions = options_of(&options)?;
+            Ok(build(nodes_of(children)?, options.gap))
+        },
+    );
 }
 
 pub(crate) fn register(engine: &mut Engine) {
@@ -303,6 +374,7 @@ pub(crate) fn register(engine: &mut Engine) {
     engine.register_fn("text", |value: Dynamic, options: Dynamic| {
         text_node(&value, &options)
     });
+
     engine.register_fn(
         "box",
         |children: rhai::Array| -> Result<Node, Box<rhai::EvalAltResult>> {
@@ -311,108 +383,39 @@ pub(crate) fn register(engine: &mut Engine) {
             })
         },
     );
-    engine.register_fn(
-        "row",
-        |children: rhai::Array| -> Result<Node, Box<rhai::EvalAltResult>> {
-            Ok(Node::Row {
-                gap: default_gap(),
-                children: nodes_of(children)?,
-            })
-        },
-    );
-    engine.register_fn(
-        "row",
-        |children: rhai::Array, options: Dynamic| -> Result<Node, Box<rhai::EvalAltResult>> {
-            let options: ContainerOptions = options_of(&options)?;
-            Ok(Node::Row {
-                gap: options.gap,
-                children: nodes_of(children)?,
-            })
-        },
-    );
-    engine.register_fn(
-        "column",
-        |children: rhai::Array| -> Result<Node, Box<rhai::EvalAltResult>> {
-            Ok(Node::Column {
-                gap: default_gap(),
-                children: nodes_of(children)?,
-            })
-        },
-    );
-    engine.register_fn(
-        "column",
-        |children: rhai::Array, options: Dynamic| -> Result<Node, Box<rhai::EvalAltResult>> {
-            let options: ContainerOptions = options_of(&options)?;
-            Ok(Node::Column {
-                gap: options.gap,
-                children: nodes_of(children)?,
-            })
-        },
-    );
-    engine.register_fn(
-        "grid",
-        |children: rhai::Array| -> Result<Node, Box<rhai::EvalAltResult>> {
-            Ok(Node::Grid {
-                columns: default_columns(),
-                gap: default_gap(),
-                children: nodes_of(children)?,
-            })
-        },
-    );
-    engine.register_fn(
-        "grid",
-        |children: rhai::Array, options: Dynamic| -> Result<Node, Box<rhai::EvalAltResult>> {
-            let options: GridOptions = options_of(&options)?;
-            Ok(Node::Grid {
-                columns: options.columns.max(1),
-                gap: options.gap,
-                children: nodes_of(children)?,
-            })
-        },
-    );
-    engine.register_fn("separator", || -> Node {
-        Node::Separator {
-            kind: SeparatorKind::Dotted,
-            orientation: Orientation::Horizontal,
-        }
+    register_container(engine, "row", |children, gap| Node::Row { gap, children });
+    register_container(engine, "column", |children, gap| Node::Column {
+        gap,
+        children,
     });
-    engine.register_fn(
-        "separator",
-        |options: Dynamic| -> Result<Node, Box<rhai::EvalAltResult>> {
-            let options: SeparatorOptions = options_of(&options)?;
-            Ok(Node::Separator {
-                kind: options.kind,
-                orientation: options.orientation,
-            })
-        },
-    );
-    engine.register_fn(
-        "bar",
-        |percent: Dynamic| -> Result<Node, Box<rhai::EvalAltResult>> {
-            Ok(Node::Bar {
-                percent: percent_of(&percent)?,
-                color: Color::LightGreen,
-            })
-        },
-    );
-    engine.register_fn(
-        "bar",
-        |percent: Dynamic, options: Dynamic| -> Result<Node, Box<rhai::EvalAltResult>> {
-            let options: BarOptions = options_of(&options)?;
-            Ok(Node::Bar {
-                percent: percent_of(&percent)?,
-                color: options.color,
-            })
-        },
-    );
+
+    engine.register_fn("grid", |children: rhai::Array| {
+        grid_node(children, &Dynamic::UNIT)
+    });
+    engine.register_fn("grid", |children: rhai::Array, options: Dynamic| {
+        grid_node(children, &options)
+    });
+
+    engine.register_fn("separator", || separator_node(&Dynamic::UNIT));
+    engine.register_fn("separator", |options: Dynamic| separator_node(&options));
+
+    // Bare bar() keeps LightGreen; bar(..., #{}) uses BarOptions::default().
+    engine.register_fn("bar", |percent: Dynamic| {
+        bar_node(&percent, Color::LightGreen)
+    });
+    engine.register_fn("bar", |percent: Dynamic, options: Dynamic| {
+        let options: BarOptions = options_of(&options)?;
+        bar_node(&percent, options.color)
+    });
+
     engine.register_fn(
         "status_dot",
         |tone: Dynamic| -> Result<Node, Box<rhai::EvalAltResult>> {
-            let tone: Tone =
-                rhai::serde::from_dynamic(&tone).map_err(|err| native_error(err.to_string()))?;
+            let tone: Tone = options_of(&tone)?;
             Ok(Node::StatusDot { tone })
         },
     );
+
     engine.register_fn(
         "link",
         |label: Dynamic, href: Dynamic| -> Result<Node, Box<rhai::EvalAltResult>> {
@@ -422,42 +425,13 @@ pub(crate) fn register(engine: &mut Engine) {
             })
         },
     );
-    engine.register_fn(
-        "image",
-        |src: Dynamic| -> Result<Node, Box<rhai::EvalAltResult>> {
-            Ok(Node::Image {
-                src: text_of(&src)?,
-                alt: String::new(),
-            })
-        },
-    );
-    engine.register_fn(
-        "image",
-        |src: Dynamic, alt: Dynamic| -> Result<Node, Box<rhai::EvalAltResult>> {
-            Ok(Node::Image {
-                src: text_of(&src)?,
-                alt: text_of(&alt)?,
-            })
-        },
-    );
-    engine.register_fn(
-        "icon",
-        |src: Dynamic| -> Result<Node, Box<rhai::EvalAltResult>> {
-            Ok(Node::Icon {
-                src: text_of(&src)?,
-                alt: String::new(),
-            })
-        },
-    );
-    engine.register_fn(
-        "icon",
-        |src: Dynamic, alt: Dynamic| -> Result<Node, Box<rhai::EvalAltResult>> {
-            Ok(Node::Icon {
-                src: text_of(&src)?,
-                alt: text_of(&alt)?,
-            })
-        },
-    );
+
+    engine.register_fn("image", |src: Dynamic| image_node(&src, &Dynamic::UNIT));
+    engine.register_fn("image", |src: Dynamic, alt: Dynamic| image_node(&src, &alt));
+
+    engine.register_fn("icon", |src: Dynamic| icon_node(&src, &Dynamic::UNIT));
+    engine.register_fn("icon", |src: Dynamic, alt: Dynamic| icon_node(&src, &alt));
+
     engine.register_fn(
         "window",
         |title: Dynamic, children: rhai::Array| -> Result<Node, Box<rhai::EvalAltResult>> {
@@ -498,8 +472,8 @@ mod tests {
                 gap,
                 children,
             } => {
-                assert_eq!(columns, default_columns());
-                assert_eq!(gap, default_gap());
+                assert_eq!(columns, DEFAULT_COLUMNS);
+                assert_eq!(gap, DEFAULT_GAP);
                 assert_eq!(children.len(), 1);
             }
             other => panic!("expected Grid, got {other:?}"),
@@ -527,10 +501,23 @@ mod tests {
                 children,
             } => {
                 assert_eq!(columns, 1);
-                assert_eq!(gap, default_gap());
+                assert_eq!(gap, DEFAULT_GAP);
                 assert_eq!(children.len(), 1);
             }
             other => panic!("expected Grid, got {other:?}"),
+        }
+    }
+    #[test]
+    fn text_truncate_flag() {
+        let node = run_node(r#"text("x")"#);
+        match node {
+            Node::Text { truncate, .. } => assert!(!truncate),
+            other => panic!("expected Text, got {other:?}"),
+        }
+        let node = run_node(r#"text("x", #{ truncate: true })"#);
+        match node {
+            Node::Text { truncate, .. } => assert!(truncate),
+            other => panic!("expected Text, got {other:?}"),
         }
     }
 }

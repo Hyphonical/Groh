@@ -58,6 +58,8 @@ html {
   background-color: var(--background);
   color: var(--foreground);
   font-family: "JetBrains Mono", monospace;
+  overscroll-behavior: none;
+  scroll-behavior: auto;
 }
 
 body {

@@ -195,10 +195,35 @@
     gap: 0.85rem;
     box-sizing: border-box;
     padding: 4px;
+    scrollbar-gutter: stable;
   }
   .board[data-direction="column"] {
     flex-direction: column;
     overflow-y: auto;
+    overflow-x: hidden;
+    scrollbar-width: thin;
+    scrollbar-color: var(--cyan) var(--background);
+    overscroll-behavior: none;
+    scroll-behavior: auto;
+  }
+  .board[data-direction="column"]::-webkit-scrollbar,
+  .board[data-direction="row"] .widget::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  .board[data-direction="column"]::-webkit-scrollbar-track,
+  .board[data-direction="row"] .widget::-webkit-scrollbar-track {
+    background: var(--background);
+  }
+  .board[data-direction="column"]::-webkit-scrollbar-thumb,
+  .board[data-direction="row"] .widget::-webkit-scrollbar-thumb {
+    background: var(--cyan);
+    border: none;
+    border-radius: 0;
+  }
+  .board[data-direction="column"]::-webkit-scrollbar-thumb:hover,
+  .board[data-direction="row"] .widget::-webkit-scrollbar-thumb:hover {
+    background: var(--light-cyan);
   }
   .board[data-direction="row"] {
     flex-direction: row;
@@ -214,5 +239,10 @@
   .board[data-direction="row"] .widget {
     flex: 1 1 0;
     overflow-y: auto;
+    overflow-x: hidden;
+    scrollbar-width: thin;
+    scrollbar-color: var(--cyan) var(--background);
+    overscroll-behavior: none;
+    scroll-behavior: auto;
   }
 </style>

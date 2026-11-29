@@ -1,15 +1,20 @@
-use bollard::Docker;
-use bollard::query_parameters::{
-    EventsOptions, EventsOptionsBuilder, ListContainersOptionsBuilder, StatsOptionsBuilder,
-};
-use futures_util::StreamExt;
-use serde::Serialize;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
+use std::collections::HashMap;
 use std::fmt;
 use std::time::Duration;
-use tokio::sync::{mpsc, watch};
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+use bollard::Docker;
+use bollard::query_parameters::EventsOptions;
+use bollard::query_parameters::EventsOptionsBuilder;
+use bollard::query_parameters::ListContainersOptionsBuilder;
+use bollard::query_parameters::StatsOptionsBuilder;
+use futures_util::StreamExt;
+use serde::Serialize;
+use tokio::sync::mpsc;
+use tokio::sync::watch;
+
+// ── Types ────────────────────────────────────────────────────────────────────
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ContainerState {
     Created,
     Running,
@@ -21,16 +26,18 @@ pub(crate) enum ContainerState {
     Unknown(String),
 }
 
+// ── Impls ────────────────────────────────────────────────────────────────────
+#[rustfmt::skip]
 impl ContainerState {
     pub(crate) fn as_str(&self) -> &str {
         match self {
-            Self::Created => "created",
-            Self::Running => "running",
-            Self::Paused => "paused",
-            Self::Restarting => "restarting",
-            Self::Removing => "removing",
-            Self::Exited => "exited",
-            Self::Dead => "dead",
+            Self::Created =>      "created",
+            Self::Running =>      "running",
+            Self::Paused =>       "paused",
+            Self::Restarting =>   "restarting",
+            Self::Removing =>     "removing",
+            Self::Exited =>       "exited",
+            Self::Dead =>         "dead",
             Self::Unknown(raw) => raw.as_str(),
         }
     }
@@ -62,31 +69,33 @@ impl Serialize for ContainerState {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[rustfmt::skip]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub(crate) struct ContainerInfo {
-    pub(crate) id: String,
-    pub(crate) name: String,
-    pub(crate) state: ContainerState,
-    pub(crate) detail: String,
-    pub(crate) image: String,
-    pub(crate) description: Option<String>,
-    pub(crate) url: Option<String>,
-    pub(crate) icon: Option<String>,
-    pub(crate) category: Option<String>,
+    pub(crate) id:            String,
+    pub(crate) name:          String,
+    pub(crate) state:         ContainerState,
+    pub(crate) detail:        String,
+    pub(crate) image:         String,
+    pub(crate) description:   Option<String>,
+    pub(crate) url:           Option<String>,
+    pub(crate) icon:          Option<String>,
+    pub(crate) category:      Option<String>,
     pub(crate) started_epoch: Option<i64>,
-    pub(crate) cpu_percent: Option<f64>,
-    pub(crate) mem_usage: Option<u64>,
-    pub(crate) mem_limit: Option<u64>,
-    pub(crate) children: Vec<ContainerInfo>,
+    pub(crate) cpu_percent:   Option<f64>,
+    pub(crate) mem_usage:     Option<u64>,
+    pub(crate) mem_limit:     Option<u64>,
+    pub(crate) children:      Vec<ContainerInfo>,
 }
 
+#[rustfmt::skip]
 struct RawEntry {
-    info: ContainerInfo,
-    container_name: String,
-    groh_id: Option<String>,
+    info:            ContainerInfo,
+    container_name:  String,
+    groh_id:         Option<String>,
     compose_service: Option<String>,
-    parent: Option<String>,
-    child_entries: Vec<RawEntry>,
+    parent:          Option<String>,
+    child_entries:   Vec<RawEntry>,
 }
 
 fn into_info(entry: RawEntry) -> ContainerInfo {
@@ -95,7 +104,7 @@ fn into_info(entry: RawEntry) -> ContainerInfo {
     info
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ContainerDelta {
     Added(String),
     Removed(String),
@@ -107,6 +116,7 @@ struct PrevCpuSample {
     system_total: u64,
 }
 
+// ── Functions ────────────────────────────────────────────────────────────────
 pub(crate) async fn watch(
     snapshot_tx: watch::Sender<Vec<ContainerInfo>>,
     delta_tx: mpsc::UnboundedSender<ContainerDelta>,
@@ -148,6 +158,7 @@ pub(crate) async fn watch(
     Ok(())
 }
 
+// ── Helpers ──────────────────────────────────────────────────────────────────
 fn events_options() -> EventsOptions {
     let mut filters = HashMap::new();
     filters.insert("type", vec!["container"]);

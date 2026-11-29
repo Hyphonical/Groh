@@ -1,31 +1,43 @@
-use crate::palette::{BLUE, CYAN, FOREGROUND, GREEN, RED, Rgb, YELLOW};
-use std::io::{self, IsTerminal, Write};
+use std::io;
+use std::io::IsTerminal;
+use std::io::Write;
 use std::time::SystemTime;
 
+use crate::palette::BLUE;
+use crate::palette::CYAN;
+use crate::palette::FOREGROUND;
+use crate::palette::GREEN;
+use crate::palette::RED;
+use crate::palette::Rgb;
+use crate::palette::YELLOW;
+
+// ── Constants ────────────────────────────────────────────────────────────────
 pub(crate) const WIDTH: usize = 96;
 const H: char = '\u{2501}';
 const CHECK: char = '\u{2713}';
 const CROSS: char = '\u{2715}';
+
+// ── Types ────────────────────────────────────────────────────────────────────
 pub(crate) struct Term {
     tty: bool,
     color: bool,
 }
 
+// ── Impls ────────────────────────────────────────────────────────────────────
 impl Term {
-    pub(crate) fn stderr(no_color: bool) -> Self {
-        let tty = io::stderr().is_terminal();
+    fn new(tty: bool, no_color: bool) -> Self {
         Self {
             tty,
             color: tty && !no_color,
         }
     }
 
+    pub(crate) fn stderr(no_color: bool) -> Self {
+        Self::new(io::stderr().is_terminal(), no_color)
+    }
+
     pub(crate) fn stdout(no_color: bool) -> Self {
-        let tty = io::stdout().is_terminal();
-        Self {
-            tty,
-            color: tty && !no_color,
-        }
+        Self::new(io::stdout().is_terminal(), no_color)
     }
 
     pub(crate) fn is_tty(&self) -> bool {
@@ -147,6 +159,7 @@ impl Term {
     }
 }
 
+// ── Functions ────────────────────────────────────────────────────────────────
 pub(crate) fn pad(text: &str, width: usize) -> String {
     format!("{text:<width$}")
 }
@@ -176,6 +189,7 @@ pub(crate) fn wrap(text: &str, max: usize) -> Vec<String> {
     lines
 }
 
+// ── Helpers ──────────────────────────────────────────────────────────────────
 fn utc_timestamp() -> String {
     let now: chrono::DateTime<chrono::Utc> = SystemTime::now().into();
     now.format("%Y-%m-%dT%H:%M:%SZ").to_string()

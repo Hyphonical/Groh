@@ -1,11 +1,19 @@
-use crate::script::{ConfigKind, Meta};
-use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::BTreeMap;
+use std::collections::HashMap;
+use std::collections::HashSet;
 use std::fmt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+use std::path::PathBuf;
+
+use serde::Deserialize;
+use serde::Serialize;
 use toml::Value as TomlValue;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+use crate::script::ConfigKind;
+use crate::script::Meta;
+
+// ── Types ────────────────────────────────────────────────────────────────────
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Direction {
     #[default]
@@ -13,11 +21,12 @@ pub(crate) enum Direction {
     Row,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Source {
     path: PathBuf,
 }
 
+// ── Impls ────────────────────────────────────────────────────────────────────
 impl Source {
     pub(crate) fn from_widget_name(name: &str) -> Self {
         Self {
@@ -36,25 +45,27 @@ impl fmt::Display for Source {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct Widget {
     pub(crate) id: String,
     pub(crate) source: Source,
 }
 
-#[derive(Clone, Debug)]
+#[rustfmt::skip]
+#[derive(Debug, Clone)]
 pub(crate) struct Board {
-    pub(crate) name: String,
+    pub(crate) name:      String,
     pub(crate) direction: Direction,
-    pub(crate) widgets: Vec<Widget>,
+    pub(crate) widgets:   Vec<Widget>,
 }
 
-#[derive(Clone, Debug)]
+#[rustfmt::skip]
+#[derive(Debug, Clone)]
 pub(crate) struct LoadedConfig {
-    pub(crate) rows: usize,
-    pub(crate) cols: usize,
-    pub(crate) areas: Vec<String>,
-    pub(crate) boards: Vec<Board>,
+    pub(crate) rows:           usize,
+    pub(crate) cols:           usize,
+    pub(crate) areas:          Vec<String>,
+    pub(crate) boards:         Vec<Board>,
     pub(crate) widget_configs: BTreeMap<String, BTreeMap<String, TomlValue>>,
 }
 
@@ -70,9 +81,10 @@ impl LoadedConfig {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+#[rustfmt::skip]
 struct RawConfigFile {
-    layout: Vec<String>,
-    boards: BTreeMap<String, RawBoard>,
+    layout:  Vec<String>,
+    boards:  BTreeMap<String, RawBoard>,
     #[serde(default)]
     widgets: BTreeMap<String, RawWidgetEntry>,
 }
@@ -99,6 +111,7 @@ struct RawWidgetEntry {
     config: BTreeMap<String, TomlValue>,
 }
 
+// ── Functions ────────────────────────────────────────────────────────────────
 pub(crate) fn load(path: &Path) -> Result<LoadedConfig, String> {
     let text = std::fs::read_to_string(path)
         .map_err(|err| format!("cannot read {}: {err}", path.display()))?;
@@ -159,6 +172,7 @@ pub(crate) fn load(path: &Path) -> Result<LoadedConfig, String> {
     })
 }
 
+// ── Helpers ──────────────────────────────────────────────────────────────────
 fn is_valid_board_name(name: &str) -> bool {
     !name.is_empty()
         && name != "."
@@ -178,7 +192,10 @@ fn is_valid_widget_name(name: &str) -> bool {
         && !name.ends_with(".groh")
 }
 
-fn validate_layout(layout: &[String], boards: &[Board]) -> Result<(usize, usize, Vec<String>), String> {
+fn validate_layout(
+    layout: &[String],
+    boards: &[Board],
+) -> Result<(usize, usize, Vec<String>), String> {
     if layout.is_empty() {
         return Err("layout cannot be empty".to_string());
     }
@@ -241,10 +258,7 @@ fn validate_layout(layout: &[String], boards: &[Board]) -> Result<(usize, usize,
         }
     }
 
-    let areas: Vec<String> = grids
-        .iter()
-        .map(|row| row.join(" "))
-        .collect();
+    let areas: Vec<String> = grids.iter().map(|row| row.join(" ")).collect();
     Ok((grids.len(), cols, areas))
 }
 
@@ -352,8 +366,7 @@ mod tests {
     #[test]
     fn layout_rejects_missing_and_orphan_boards() {
         assert!(
-            must_err(validate_layout(&["c".to_string()], &[]))
-                .contains("no entry in [boards]")
+            must_err(validate_layout(&["c".to_string()], &[])).contains("no entry in [boards]")
         );
         assert!(
             must_err(validate_layout(&["c".to_string()], &boards(&["c", "x"])))

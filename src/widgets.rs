@@ -1,87 +1,114 @@
-use crate::config::{self, Direction, LoadedConfig, Widget};
-use crate::docker::ContainerInfo;
-use crate::script::{self, Meta, RunContext};
-use crate::view::Node;
-use serde::Serialize;
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::path::Path;
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use tokio::sync::{RwLock, Semaphore, watch};
-use tokio::task::{JoinError, JoinHandle, JoinSet};
+use std::sync::Arc;
+use std::sync::Mutex;
+use std::time::Duration;
+use std::time::Instant;
+use std::time::SystemTime;
+use std::time::UNIX_EPOCH;
 
-#[derive(Clone, Debug, Serialize)]
+use serde::Serialize;
+use tokio::sync::RwLock;
+use tokio::sync::Semaphore;
+use tokio::sync::watch;
+use tokio::task::JoinError;
+use tokio::task::JoinHandle;
+use tokio::task::JoinSet;
+
+use crate::config;
+use crate::config::Direction;
+use crate::config::LoadedConfig;
+use crate::config::Widget;
+use crate::docker::ContainerInfo;
+use crate::script;
+use crate::script::Meta;
+use crate::script::RunContext;
+use crate::view::Node;
+
+// ── Types ────────────────────────────────────────────────────────────────────
+#[rustfmt::skip]
+#[derive(Debug, Clone, Serialize)]
 pub(crate) struct Slot {
-    pub(crate) id: String,
-    pub(crate) title: String,
-    pub(crate) tree: Option<Node>,
+    pub(crate) id:         String,
+    pub(crate) title:      String,
+    pub(crate) tree:       Option<Node>,
     pub(crate) updated_at: Option<u64>,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[rustfmt::skip]
+#[derive(Debug, Clone, Serialize)]
 pub(crate) struct BoardPayload {
-    pub(crate) name: String,
+    pub(crate) name:      String,
     pub(crate) direction: Direction,
-    pub(crate) slots: Vec<Slot>,
+    pub(crate) slots:     Vec<Slot>,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[rustfmt::skip]
+#[derive(Debug, Clone, Serialize)]
 pub(crate) struct Payload {
-    pub(crate) rows: usize,
-    pub(crate) cols: usize,
-    pub(crate) areas: Vec<String>,
+    pub(crate) rows:   usize,
+    pub(crate) cols:   usize,
+    pub(crate) areas:  Vec<String>,
     pub(crate) boards: Vec<BoardPayload>,
 }
 
+#[rustfmt::skip]
 struct BoardRuntime {
-    name: String,
+    name:      String,
     direction: Direction,
-    ids: Vec<String>,
+    ids:       Vec<String>,
 }
 
+#[rustfmt::skip]
 pub(crate) struct Runtime {
-    cache: HashMap<String, Slot>,
-    rows: usize,
-    cols: usize,
-    areas: Vec<String>,
-    boards: Vec<BoardRuntime>,
+    cache:   HashMap<String, Slot>,
+    rows:    usize,
+    cols:    usize,
+    areas:   Vec<String>,
+    boards:  Vec<BoardRuntime>,
     version: u64,
 }
 
+#[rustfmt::skip]
 pub(crate) struct Running {
-    pub(crate) runtime: Arc<RwLock<Runtime>>,
-    pub(crate) version: watch::Sender<u64>,
-    supervisor: JoinHandle<()>,
+    pub(crate) runtime:    Arc<RwLock<Runtime>>,
+    pub(crate) version:    watch::Sender<u64>,
+    pub(crate) supervisor: JoinHandle<()>,
 }
 
+// ── Impls ────────────────────────────────────────────────────────────────────
 impl Drop for Running {
     fn drop(&mut self) {
         self.supervisor.abort();
     }
 }
 
+#[rustfmt::skip]
 struct Prepared {
-    widget: Widget,
-    meta: Meta,
-    config: serde_json::Value,
+    widget:  Widget,
+    meta:    Meta,
+    config:  serde_json::Value,
     secrets: Vec<String>,
-    source: String,
+    source:  String,
 }
 
+#[rustfmt::skip]
 struct Done {
-    idx: usize,
-    id: String,
-    result: Result<Node, String>,
+    idx:     usize,
+    id:      String,
+    result:  Result<Node, String>,
     secrets: Vec<String>,
 }
 
+// ── Functions ────────────────────────────────────────────────────────────────
 pub(crate) fn start(
     config: &LoadedConfig,
     widgets_dir: &Path,
     pool_size: usize,
     script_timeout: Duration,
     snapshot_rx: watch::Receiver<Vec<ContainerInfo>>,
+    assets: Arc<script::host::asset::AssetStore>,
 ) -> Result<Running, String> {
     let http_agent = script::host::http::build_agent();
     let http_cache: Arc<Mutex<HashMap<String, (Instant, String)>>> =
@@ -152,6 +179,7 @@ pub(crate) fn start(
         snapshot_rx,
         http_agent,
         http_cache,
+        assets,
         pool_size: pool_size.max(1),
         script_timeout,
         version: supervisor_version,
@@ -193,6 +221,7 @@ struct Supervisor {
     snapshot_rx: watch::Receiver<Vec<ContainerInfo>>,
     http_agent: ureq::Agent,
     http_cache: Arc<Mutex<HashMap<String, (Instant, String)>>>,
+    assets: Arc<script::host::asset::AssetStore>,
     pool_size: usize,
     script_timeout: Duration,
     version: watch::Sender<u64>,
@@ -223,6 +252,8 @@ impl Supervisor {
                 let containers = self.snapshot_rx.borrow().clone();
                 let http_agent = self.http_agent.clone();
                 let http_cache = Arc::clone(&self.http_cache);
+                let assets = Arc::clone(&self.assets);
+                let widget_id = item.widget.id.clone();
 
                 join_set.spawn(async move {
                     let Ok(_permit) = semaphore.acquire_owned().await else {
@@ -236,6 +267,8 @@ impl Supervisor {
                     let run_item = Arc::clone(&item);
                     let task = tokio::task::spawn_blocking(move || {
                         let run_context = RunContext {
+                            widget_id,
+                            assets,
                             http_agent,
                             http_cache,
                             containers,
@@ -306,6 +339,7 @@ impl Supervisor {
     }
 }
 
+// ── Helpers ──────────────────────────────────────────────────────────────────
 async fn handle_joined(
     joined: Result<Done, JoinError>,
     prepared: &[Arc<Prepared>],
@@ -408,6 +442,10 @@ mod tests {
         let meta =
             script::extract_meta(&source, "Containers.groh").unwrap_or_else(|err| panic!("{err}"));
         let context = RunContext {
+            widget_id: "test".to_string(),
+            assets: Arc::new(
+                script::host::asset::AssetStore::new().unwrap_or_else(|err| panic!("{err}")),
+            ),
             http_agent: script::host::http::build_agent(),
             http_cache: Arc::new(Mutex::new(HashMap::new())),
             containers,
@@ -444,11 +482,15 @@ mod tests {
 
     #[test]
     fn bookmarks_script_builds_favicon_row_with_vertical_separators() {
-        let source = std::fs::read_to_string("widgets/Bookmarks.groh")
-            .unwrap_or_else(|err| panic!("{err}"));
+        let source =
+            std::fs::read_to_string("widgets/Bookmarks.groh").unwrap_or_else(|err| panic!("{err}"));
         let meta =
             script::extract_meta(&source, "Bookmarks.groh").unwrap_or_else(|err| panic!("{err}"));
         let context = RunContext {
+            widget_id: "test".to_string(),
+            assets: Arc::new(
+                script::host::asset::AssetStore::new().unwrap_or_else(|err| panic!("{err}")),
+            ),
             http_agent: script::host::http::build_agent(),
             http_cache: Arc::new(Mutex::new(HashMap::new())),
             containers: Vec::new(),
@@ -456,14 +498,8 @@ mod tests {
         let config = serde_json::json!({
             "links": ["Google | https://www.google.com", "Example | https://example.com/path"]
         });
-        let tree = script::run_script(
-            &source,
-            &meta,
-            &config,
-            &context,
-            Duration::from_secs(5),
-        )
-        .unwrap_or_else(|err| panic!("{err}"));
+        let tree = script::run_script(&source, &meta, &config, &context, Duration::from_secs(5))
+            .unwrap_or_else(|err| panic!("{err}"));
         let text = serde_json::to_string(&tree).unwrap_or_default();
         assert!(
             text.contains("https://www.google.com/favicon.ico"),
@@ -485,6 +521,10 @@ mod tests {
         let source = r##"const META = #{ title: "T", interval: "1m", needs: ["net:http"], hosts: ["api.nextdns.io"], config: #{} }; let data = http::get_json("https://example.com/x", #{ "X-Api-Key": "k" }); text("ok")"##;
         let meta = script::extract_meta(source, "test").unwrap_or_else(|err| panic!("{err}"));
         let context = RunContext {
+            widget_id: "test".to_string(),
+            assets: Arc::new(
+                script::host::asset::AssetStore::new().unwrap_or_else(|err| panic!("{err}")),
+            ),
             http_agent: script::host::http::build_agent(),
             http_cache: Arc::new(Mutex::new(HashMap::new())),
             containers: Vec::new(),
@@ -503,8 +543,8 @@ mod tests {
 
     #[test]
     fn nextdns_script_meta_extracts() {
-        let source = std::fs::read_to_string("widgets/NextDNS.groh")
-            .unwrap_or_else(|err| panic!("{err}"));
+        let source =
+            std::fs::read_to_string("widgets/NextDNS.groh").unwrap_or_else(|err| panic!("{err}"));
         let meta =
             script::extract_meta(&source, "NextDNS.groh").unwrap_or_else(|err| panic!("{err}"));
         assert_eq!(meta.title, "NextDNS (24h)");

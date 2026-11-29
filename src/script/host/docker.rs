@@ -1,7 +1,9 @@
+use rhai::Module;
+use rhai::Shared;
+
+use crate::view::native_error;
 use super::HostContext;
 use super::http::NativeResult;
-use crate::view::native_error;
-use rhai::{Module, Shared};
 
 pub(crate) fn module(context: HostContext) -> Shared<Module> {
     let mut module = Module::new();

@@ -7,45 +7,64 @@ mod term;
 mod view;
 mod widgets;
 
-use axum::{
-    Router,
-    extract::{OriginalUri, State},
-    http::{HeaderValue, StatusCode, header},
-    response::{
-        IntoResponse, Response,
-        sse::{Event, KeepAlive, Sse},
-    },
-    routing::get,
-};
-use cli::Action;
-use docker::{ContainerDelta, ContainerInfo, ContainerState};
-use futures_util::Stream;
-use palette::FOREGROUND;
-use rust_embed::RustEmbed;
 use std::convert::Infallible;
 use std::io;
 use std::net::SocketAddr;
 use std::sync::Arc;
-use term::Term;
+
+use axum::Router;
+use axum::extract::OriginalUri;
+use axum::extract::State;
+use axum::http::HeaderValue;
+use axum::http::StatusCode;
+use axum::http::header;
+use axum::response::IntoResponse;
+use axum::response::Response;
+use axum::response::sse::Event;
+use axum::response::sse::KeepAlive;
+use axum::response::sse::Sse;
+use axum::routing::get;
+use futures_util::Stream;
+use rust_embed::RustEmbed;
 use tokio::net::TcpListener;
 use tokio::signal;
-use tokio::sync::{RwLock, mpsc, watch};
+use tokio::sync::RwLock;
+use tokio::sync::mpsc;
+use tokio::sync::watch;
 
+use cli::Action;
+use docker::ContainerDelta;
+use docker::ContainerInfo;
+use docker::ContainerState;
+use palette::FOREGROUND;
+use term::Term;
+
+// ── Types ────────────────────────────────────────────────────────────────────
 #[derive(RustEmbed)]
 #[folder = "frontend/build"]
 struct Assets;
 
+#[rustfmt::skip]
+struct AppState {
+    runtime:    Arc<RwLock<widgets::Runtime>>,
+    version:    watch::Sender<u64>,
+    assets:     Arc<script::host::asset::AssetStore>,
+    http_agent: ureq::Agent,
+}
+
+// ── Functions ────────────────────────────────────────────────────────────────
+#[rustfmt::skip]
 fn content_type(path: &str) -> &'static str {
     match path.rsplit('.').next() {
-        Some("html") => "text/html; charset=utf-8",
+        Some("html") =>       "text/html; charset=utf-8",
         Some("js" | "mjs") => "application/javascript; charset=utf-8",
-        Some("css") => "text/css; charset=utf-8",
-        Some("svg") => "image/svg+xml",
-        Some("png") => "image/png",
-        Some("ico") => "image/x-icon",
-        Some("json") => "application/json",
-        Some("woff2") => "font/woff2",
-        _ => "application/octet-stream",
+        Some("css") =>        "text/css; charset=utf-8",
+        Some("svg") =>        "image/svg+xml",
+        Some("png") =>        "image/png",
+        Some("ico") =>        "image/x-icon",
+        Some("json") =>       "application/json",
+        Some("woff2") =>      "font/woff2",
+        _ =>                  "application/octet-stream",
     }
 }
 
@@ -63,11 +82,6 @@ async fn serve_asset(OriginalUri(uri): OriginalUri) -> Response {
         HeaderValue::from_static(content_type(path)),
     );
     response
-}
-
-struct AppState {
-    runtime: Arc<RwLock<widgets::Runtime>>,
-    version: watch::Sender<u64>,
 }
 
 async fn events(
@@ -94,6 +108,45 @@ async fn events(
     Sse::new(stream).keep_alive(KeepAlive::default())
 }
 
+async fn serve_asset_file(
+    axum::extract::Path((widget, file)): axum::extract::Path<(String, String)>,
+    State(state): State<Arc<AppState>>,
+) -> Response {
+    let Some(hash) = script::host::asset::parse_file(&file) else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    let Some(entry) = state.assets.lookup(&widget, &hash) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let agent = state.http_agent.clone();
+    let assets = Arc::clone(&state.assets);
+    let fetched = tokio::task::spawn_blocking(move || {
+        script::host::asset::fetch(&agent, &entry, &widget, assets)
+    })
+    .await;
+    let Ok(Ok(asset)) = fetched else {
+        return StatusCode::BAD_GATEWAY.into_response();
+    };
+    let mut response = Response::new(axum::body::Body::from(asset.bytes));
+    if let Ok(value) = HeaderValue::from_str(&asset.content_type) {
+        response.headers_mut().insert(header::CONTENT_TYPE, value);
+    }
+    response.headers_mut().insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static("default-src 'none'; sandbox"),
+    );
+    response.headers_mut().insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    response.headers_mut().insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("private, max-age=86400, immutable"),
+    );
+    response
+}
+
+// ── Helpers ──────────────────────────────────────────────────────────────────
 fn startup_failed(term: &Term, message: &str) -> ! {
     let mut stderr = io::stderr().lock();
     term.error(&mut stderr, "startup failed", Some(message), None);
@@ -180,12 +233,18 @@ async fn main() {
     };
 
     let (snapshot_tx, mut cli_snapshot_rx) = watch::channel(Vec::new());
+    let assets = match script::host::asset::AssetStore::new() {
+        Ok(store) => Arc::new(store),
+        Err(message) => startup_failed(&term, &message),
+    };
+    let http_agent = script::host::http::build_agent();
     let running = match widgets::start(
         &loaded,
         &config.widgets_dir,
         config.pool_size,
         config.script_timeout,
         snapshot_tx.subscribe(),
+        Arc::clone(&assets),
     ) {
         Ok(running) => running,
         Err(message) => startup_failed(&term, &message),
@@ -194,9 +253,12 @@ async fn main() {
     let app_state = Arc::new(AppState {
         runtime: Arc::clone(&running.runtime),
         version: running.version.clone(),
+        assets,
+        http_agent,
     });
     let app = Router::new()
         .route("/api/events", get(events))
+        .route("/api/{widget}/{file}", get(serve_asset_file))
         .with_state(app_state)
         .fallback(get(serve_asset));
 
@@ -234,12 +296,15 @@ async fn main() {
         }
     });
 
-    if let Err(err) = axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown_signal())
-        .await
-    {
-        report_error(&term, "server error", &err.to_string());
-        std::process::exit(1);
+    let serve = axum::serve(listener, app);
+    tokio::select! {
+        result = serve => {
+            if let Err(err) = result {
+                report_error(&term, "server error", &err.to_string());
+                std::process::exit(1);
+            }
+        }
+        () = shutdown_signal() => {}
     }
 
     let mut stderr = io::stderr().lock();

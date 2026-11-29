@@ -1,17 +1,29 @@
-use super::HostContext;
-use crate::view::native_error;
-use rhai::{Dynamic, EvalAltResult, Module, Shared};
 use std::collections::BTreeMap;
-use std::time::{Duration, Instant};
-use ureq::http::{HeaderName, HeaderValue, Uri};
+use std::time::Duration;
+use std::time::Instant;
 
-pub(crate) type NativeResult = Result<Dynamic, Box<EvalAltResult>>;
+use rhai::Dynamic;
+use rhai::EvalAltResult;
+use rhai::Module;
+use rhai::Shared;
+use ureq::http::HeaderName;
+use ureq::http::HeaderValue;
+use ureq::http::Uri;
 
+use crate::view::native_error;
+use super::HostContext;
+
+// ── Constants ────────────────────────────────────────────────────────────────
 const CACHE_TTL: Duration = Duration::from_secs(60);
 const MAX_CACHE_ENTRIES: usize = 256;
 const MAX_BODY_BYTES: u64 = 10 << 20;
 const MAX_REDIRECTS: u32 = 5;
 
+// ── Types ────────────────────────────────────────────────────────────────────
+pub(crate) type NativeResult = Result<Dynamic, Box<EvalAltResult>>;
+type Headers = BTreeMap<String, String>;
+
+// ── Functions ────────────────────────────────────────────────────────────────
 pub(crate) fn build_agent() -> ureq::Agent {
     let config = ureq::Agent::config_builder()
         .max_redirects(0)
@@ -25,7 +37,9 @@ pub(crate) fn module(context: HostContext) -> Shared<Module> {
     let get_context = context.clone();
     let get_headers_context = context.clone();
     let json_context = context.clone();
-    let json_headers_context = context;
+    let json_headers_context = context.clone();
+    let asset_context = context.clone();
+    let asset_hint_context = context;
     module.set_native_fn("get", move |url: &str| -> NativeResult {
         fetch_cached(&get_context, url, &Headers::new()).map(Dynamic::from)
     });
@@ -36,15 +50,36 @@ pub(crate) fn module(context: HostContext) -> Shared<Module> {
     module.set_native_fn("get_json", move |url: &str| -> NativeResult {
         fetch_json(&json_context, url, &Headers::new())
     });
-    module.set_native_fn("get_json", move |url: &str, headers: Dynamic| -> NativeResult {
-        let headers = headers_of(&headers)?;
-        fetch_json(&json_headers_context, url, &headers)
+    module.set_native_fn(
+        "get_json",
+        move |url: &str, headers: Dynamic| -> NativeResult {
+            let headers = headers_of(&headers)?;
+            fetch_json(&json_headers_context, url, &headers)
+        },
+    );
+    module.set_native_fn("asset", move |url: &str| -> NativeResult {
+        asset_context
+            .assets
+            .register(&asset_context.widget_id, url, &asset_context.hosts, None)
+            .map(Dynamic::from)
+            .map_err(native_error)
+    });
+    module.set_native_fn("asset", move |url: &str, hint: &str| -> NativeResult {
+        asset_hint_context
+            .assets
+            .register(
+                &asset_hint_context.widget_id,
+                url,
+                &asset_hint_context.hosts,
+                Some(hint),
+            )
+            .map(Dynamic::from)
+            .map_err(native_error)
     });
     module.into()
 }
 
-type Headers = BTreeMap<String, String>;
-
+// ── Helpers ──────────────────────────────────────────────────────────────────
 fn headers_of(value: &Dynamic) -> Result<Headers, Box<EvalAltResult>> {
     if value.is_unit() {
         return Ok(Headers::new());
@@ -73,9 +108,7 @@ fn fetch_cached(
         return Ok(body.clone());
     }
     let body = fetch_text(context, url, headers)?;
-    if cacheable
-        && let Ok(mut cache) = context.http_cache.lock()
-    {
+    if cacheable && let Ok(mut cache) = context.http_cache.lock() {
         cache.retain(|_, (fetched_at, _)| fetched_at.elapsed() < CACHE_TTL);
         if cache.len() >= MAX_CACHE_ENTRIES {
             cache.clear();
@@ -90,15 +123,15 @@ fn fetch_text(
     url: &str,
     headers: &Headers,
 ) -> Result<String, Box<EvalAltResult>> {
-    let bytes = fetch_bytes(context, url, headers)?;
+    let (bytes, _) = fetch_bytes(context, url, headers)?;
     String::from_utf8(bytes).map_err(|err| native_error(err.to_string()))
 }
 
-fn fetch_bytes(
+pub(crate) fn fetch_bytes(
     context: &HostContext,
     url: &str,
     headers: &Headers,
-) -> Result<Vec<u8>, Box<EvalAltResult>> {
+) -> Result<(Vec<u8>, String), Box<EvalAltResult>> {
     let mut current = url.to_string();
     for _ in 0..=MAX_REDIRECTS {
         let timeout = context.http_timeout();
@@ -141,6 +174,12 @@ fn fetch_bytes(
         if !(200..300).contains(&status) {
             return Err(native_error(format!("HTTP {status} from {current}")));
         }
+        let content_type = response
+            .headers()
+            .get("content-type")
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or("application/octet-stream")
+            .to_string();
 
         let bytes = response
             .body_mut()
@@ -148,12 +187,12 @@ fn fetch_bytes(
             .limit(MAX_BODY_BYTES)
             .read_to_vec()
             .map_err(|err| native_error(err.to_string()))?;
-        return Ok(bytes);
+        return Ok((bytes, content_type));
     }
     Err(native_error(format!("too many redirects from {url}")))
 }
 
-fn parse_http_uri(raw: &str) -> Option<Uri> {
+pub(crate) fn parse_http_uri(raw: &str) -> Option<Uri> {
     let uri: Uri = raw.parse().ok()?;
     let scheme = uri.scheme_str()?;
     if !scheme.eq_ignore_ascii_case("http") && !scheme.eq_ignore_ascii_case("https") {
@@ -163,7 +202,7 @@ fn parse_http_uri(raw: &str) -> Option<Uri> {
     Some(uri)
 }
 
-fn uri_host_allowed(hosts: &[String], uri: &Uri) -> bool {
+pub(crate) fn uri_host_allowed(hosts: &[String], uri: &Uri) -> bool {
     let Some(host) = uri.host() else {
         return false;
     };

@@ -45,7 +45,7 @@
 
 {#if visible}
   {#if node.type === "Text"}
-    <Text value={node.value} size={node.size} color={node.color} bold={node.bold} />
+    <Text value={node.value} size={node.size} color={node.color} bold={node.bold} truncate={node.truncate} />
   {:else if node.type === "Box"}
     <Box>
       {#each node.children as child, index (index)}
