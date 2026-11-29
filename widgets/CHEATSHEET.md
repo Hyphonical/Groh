@@ -135,6 +135,7 @@ text(value, #{size: "small", color: "cyan", bold: true})
 box([child, ...])                 // framed container
 row([child, ...])                 // gap defaults to 8; row(children, #{gap: 4})
 column([child, ...])              // same options as row
+grid([child, ...])                // columns defaults to 3, gap defaults to 8; grid(children, #{columns: 3, gap: 8})
 separator()                       // separator(#{kind: "dashed"}) — kinds: dotted (default), dashed, solid; add orientation: "vertical" for a vertical line
 bar(percent)                      // clamped to 0..=100; bar(p, #{color: "light-red"})
 status_dot("running")             // tones: running, warn, stopped, other

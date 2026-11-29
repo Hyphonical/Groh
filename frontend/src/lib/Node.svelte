@@ -3,6 +3,7 @@
   import Box from "./elements/Box.svelte";
   import Row from "./elements/Row.svelte";
   import Column from "./elements/Column.svelte";
+  import Grid from "./elements/Grid.svelte";
   import Separator from "./elements/Separator.svelte";
   import Bar from "./elements/Bar.svelte";
   import StatusDot from "./elements/StatusDot.svelte";
@@ -31,6 +32,7 @@
       case "Box":
       case "Row":
       case "Column":
+      case "Grid":
         return item.children.some((child) => hasTextMatch(child, needle));
       default:
         return false;
@@ -62,6 +64,12 @@
         <Node node={child} {query} />
       {/each}
     </Column>
+  {:else if node.type === "Grid"}
+    <Grid columns={node.columns} gap={node.gap}>
+      {#each node.children as child, index (index)}
+        <Node node={child} {query} />
+      {/each}
+    </Grid>
   {:else if node.type === "Separator"}
     <Separator kind={node.kind} orientation={node.orientation} />
   {:else if node.type === "Bar"}

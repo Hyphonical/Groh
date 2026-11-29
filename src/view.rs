@@ -84,6 +84,23 @@ impl Default for ContainerOptions {
     }
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(crate) struct GridOptions {
+    #[serde(default = "default_columns")]
+    pub(crate) columns: u8,
+    #[serde(default = "default_gap")]
+    pub(crate) gap: u8,
+}
+
+impl Default for GridOptions {
+    fn default() -> Self {
+        Self {
+            columns: default_columns(),
+            gap: default_gap(),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub(crate) struct BarOptions {
     #[serde(default)]
@@ -100,6 +117,10 @@ pub(crate) struct SeparatorOptions {
 
 fn default_gap() -> u8 {
     8
+}
+
+fn default_columns() -> u8 {
+    3
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -119,6 +140,11 @@ pub(crate) enum Node {
         children: Vec<Node>,
     },
     Column {
+        gap: u8,
+        children: Vec<Node>,
+    },
+    Grid {
+        columns: u8,
         gap: u8,
         children: Vec<Node>,
     },
@@ -157,7 +183,8 @@ impl Node {
             Node::Box { children }
             | Node::Window { children, .. }
             | Node::Row { children, .. }
-            | Node::Column { children, .. } => children,
+            | Node::Column { children, .. }
+            | Node::Grid { children, .. } => children,
             Node::Text { .. }
             | Node::Separator { .. }
             | Node::Bar { .. }
@@ -322,6 +349,27 @@ pub(crate) fn register(engine: &mut Engine) {
             })
         },
     );
+    engine.register_fn(
+        "grid",
+        |children: rhai::Array| -> Result<Node, Box<rhai::EvalAltResult>> {
+            Ok(Node::Grid {
+                columns: default_columns(),
+                gap: default_gap(),
+                children: nodes_of(children)?,
+            })
+        },
+    );
+    engine.register_fn(
+        "grid",
+        |children: rhai::Array, options: Dynamic| -> Result<Node, Box<rhai::EvalAltResult>> {
+            let options: GridOptions = options_of(&options)?;
+            Ok(Node::Grid {
+                columns: options.columns.max(1),
+                gap: options.gap,
+                children: nodes_of(children)?,
+            })
+        },
+    );
     engine.register_fn("separator", || -> Node {
         Node::Separator {
             kind: SeparatorKind::Dotted,
@@ -426,4 +474,63 @@ pub(crate) fn from_dynamic(value: Dynamic) -> Result<Node, String> {
     value
         .try_cast::<Node>()
         .ok_or_else(|| format!("widget must return a Node, got {type_name}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn run_node(script: &str) -> Node {
+        let mut engine = Engine::new();
+        register(&mut engine);
+        let value = engine
+            .eval::<Dynamic>(script)
+            .unwrap_or_else(|err| panic!("run failed: {err:?}"));
+        from_dynamic(value).unwrap_or_else(|err| panic!("{err}"))
+    }
+
+    #[test]
+    fn grid_defaults_and_clamps() {
+        let node = run_node(r#"grid([text("a")])"#);
+        match node {
+            Node::Grid {
+                columns,
+                gap,
+                children,
+            } => {
+                assert_eq!(columns, default_columns());
+                assert_eq!(gap, default_gap());
+                assert_eq!(children.len(), 1);
+            }
+            other => panic!("expected Grid, got {other:?}"),
+        }
+
+        let node = run_node(r#"grid([text("a")], #{columns: 3, gap: 8})"#);
+        match node {
+            Node::Grid {
+                columns,
+                gap,
+                children,
+            } => {
+                assert_eq!(columns, 3);
+                assert_eq!(gap, 8);
+                assert_eq!(children.len(), 1);
+            }
+            other => panic!("expected Grid, got {other:?}"),
+        }
+
+        let node = run_node(r#"grid([text("a")], #{columns: 0})"#);
+        match node {
+            Node::Grid {
+                columns,
+                gap,
+                children,
+            } => {
+                assert_eq!(columns, 1);
+                assert_eq!(gap, default_gap());
+                assert_eq!(children.len(), 1);
+            }
+            other => panic!("expected Grid, got {other:?}"),
+        }
+    }
 }

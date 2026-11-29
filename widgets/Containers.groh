@@ -207,10 +207,10 @@ order.sort();
 
 let groups = [];
 for name in order {
-    groups.push(column([text(name, #{ size: "small", color: "cyan", bold: true }), row(buckets[name])]));
+    groups.push(column([text(name, #{ size: "small", color: "cyan", bold: true }), grid(buckets[name], #{columns: 3, gap: 8})]));
 }
 if buckets.contains("") {
-    groups.push(row(buckets[""]));
+    groups.push(grid(buckets[""], #{columns: 3, gap: 8}));
 }
 let counts = tallies(containers, #{ running: 0, exited: 0, unhealthy: 0 });
 let headline = `${counts.running} running`;
